@@ -62,7 +62,8 @@ Homeserver getestet.
 - **Minecraft-Versionswechsel:** das Dashboard zeigt an, sobald der
   Fabric-Loader und alle Server-Mods eine neue Version unterstützen; der
   Wechsel selbst ist ein Klick und läuft automatisch ab, inklusive
-  vorherigem Backup als Rollback-Punkt
+  vorherigem Backup als Rollback-Punkt; die Zielversion ist wählbar
+  (Standard: die neueste Release)
 - **Client-Paket:** die Mods für die Spieler werden als ZIP zu Dropbox
   hochgeladen, der Download-Link wird in den Discord-Channel gepostet.
   Zusätzlich kann das Client-Paket als Version eines eigenen

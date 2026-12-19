@@ -113,6 +113,12 @@ den kompletten Sprung: Warnung → Pflicht-Backup (Rollback-Punkt!) →
 Server-Mods → Server-Neuerstellung mit neuer Version + frischem Loader →
 Client-Mods → neues Mod-Paket für die Spieler (wenn Dropbox eingerichtet).
 
+Nicht die neueste Version gewünscht (z. B. weil eine wichtige Mod nur bis
+1.21.10 existiert)? Im Mods-Tab unter „Minecraft-Version" die Zielversion
+wählen und „Jetzt prüfen" — zur Wahl stehen nur Releases, die neuer sind als
+die laufende. Die Kachel zeigt dann diese Version, und „Jetzt updaten"
+springt genau dorthin. Die Wahl gilt bis zum Update oder bis MSM neu startet.
+
 ## MSM aktualisieren
 
 Einstellungen-Tab → „MSM-Version" → „Auf vX.Y.Z aktualisieren", sobald ein
@@ -130,14 +136,20 @@ Heap und GC-Pausen liest MSM aus dem GC-Log des Minecraft-Servers. Die
 JVM_XX_OPTS: "-Xlog:gc:file=/data/logs/gc.log:time,uptime:filecount=5,filesize=10m"
 ```
 
-Nach einem MSM-Update, das diese Zeile mitbringt, zuerst das Log-Verzeichnis
-anlegen und dann `mc-fabric` einmal neu erstellen (das ist ein Neustart des
-Minecraft-Servers):
+Nach einem MSM-Update, das diese Zeile mitbringt, im MSM-Ordner (dort, wo
+`docker-compose.yml` und `.env` liegen) zuerst das Log-Verzeichnis anlegen und
+dann `mc-fabric` einmal neu erstellen (das ist ein Neustart des
+Minecraft-Servers). `MC_DATA_PATH` steht nur in der `.env`, nicht in der
+Shell — deshalb wird der Pfad zuerst daraus gelesen:
 
 ```sh
-mkdir -p "$MC_DATA_PATH/logs"
+MCP=$(grep '^MC_DATA_PATH=' .env | cut -d= -f2-); echo "$MCP"   # muss den Datenordner zeigen
+mkdir -p "$MCP/logs"
 docker compose up -d mc-fabric
 ```
+
+Meldet `mkdir` „Permission denied", gehört der Datenordner einem anderen
+Benutzer: `sudo mkdir -p "$MCP/logs" && sudo chown 1000:1000 "$MCP/logs"`.
 
 Das Verzeichnis muss vorher existieren: Auf einem frischen Datenordner
 verweigert die JVM sonst unter Umständen den Start, weil sie die Log-Datei

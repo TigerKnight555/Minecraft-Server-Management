@@ -224,7 +224,8 @@ export const applyMods = (profile, restart) =>
 export const rollbackMods = (profile) =>
   apiFetch('/api/mods/rollback', { method: 'POST', body: JSON.stringify({ profile }) })
 export const versionWatch = () => apiFetch('/api/version-watch')
-export const versionWatchCheck = () => apiFetch('/api/version-watch/check', { method: 'POST' })
+export const versionWatchCheck = (version = '') =>
+  apiFetch('/api/version-watch/check', { method: 'POST', body: JSON.stringify({ version }) })
 
 // --- backup/restore (Phase 4.4) ---
 export const restorePlayer = (uuid) =>
