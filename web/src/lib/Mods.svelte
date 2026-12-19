@@ -51,7 +51,9 @@
       entries = await listMods(profile)
       const w = await versionWatch()
       watch = w?.checked ? w : null
-      target = tgt(watch)
+      // Wahl im Dropdown behalten (load läuft auch bei Profilwechsel und
+      // nach Mod-Änderungen) — nur setzen, wenn leer oder nicht mehr wählbar
+      if (!target || !watch?.candidates?.includes(target)) target = tgt(watch)
     } catch (err) {
       error = err.message
     }

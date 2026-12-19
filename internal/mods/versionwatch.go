@@ -79,6 +79,10 @@ type Watcher struct {
 	mu     sync.Mutex
 	last   *WatchStatus
 	target string // vom Admin gewählte Zielversion ("" = neueste)
+	// checkMu reiht Prüfen + Ziel merken + Speichern: Tageslauf, „Jetzt
+	// prüfen" und der Lauf nach einem Update dürfen sich nicht überholen,
+	// sonst landet ein Stand mit fremder Zielversion in Last()
+	checkMu sync.Mutex
 	bus  *events.Bus  // optional; nil bus is a safe no-op
 	log  *slog.Logger // optional; nil = still
 
@@ -140,17 +144,42 @@ func (w *Watcher) Target() string {
 	return w.target
 }
 
-// CheckTarget prüft die gemerkte Zielversion; ist sie keine Kandidatin mehr
-// (Update erledigt, Version veraltet), wird die Wahl verworfen und die
-// neueste geprüft.
+// CheckTarget prüft die gemerkte Zielversion und speichert das Ergebnis;
+// ist sie keine Kandidatin mehr (Update erledigt, Version veraltet), wird
+// die Wahl verworfen und die neueste geprüft.
 func (w *Watcher) CheckTarget(ctx context.Context, currentVersion string) (*WatchStatus, error) {
+	w.checkMu.Lock()
+	defer w.checkMu.Unlock()
 	t := w.Target()
 	status, err := w.Check(ctx, currentVersion, t)
 	if t != "" && errors.Is(err, ErrUnknownTarget) {
 		w.SetTarget("")
-		return w.Check(ctx, currentVersion, "")
+		status, err = w.Check(ctx, currentVersion, "")
 	}
-	return status, err
+	if err != nil {
+		return nil, err
+	}
+	w.SetLast(status)
+	return status, nil
+}
+
+// Choose prüft die gewählte Zielversion ("" = neueste), merkt sie für die
+// täglichen Läufe (die neueste braucht keine Marke) und speichert das
+// Ergebnis. Bei einem Fehler bleiben Wahl und letzter Stand unverändert.
+func (w *Watcher) Choose(ctx context.Context, currentVersion, target string) (*WatchStatus, error) {
+	w.checkMu.Lock()
+	defer w.checkMu.Unlock()
+	status, err := w.Check(ctx, currentVersion, target)
+	if err != nil {
+		return nil, err
+	}
+	if status.Target() == status.LatestVersion || !status.NewerAvailable {
+		w.SetTarget("")
+	} else {
+		w.SetTarget(status.Target())
+	}
+	w.SetLast(status)
+	return status, nil
 }
 
 // Last returns the most recent check result (nil before the first run).
@@ -192,8 +221,7 @@ func (w *Watcher) Run(ctx context.Context, currentVersion func() string) {
 				// Bereitschaftsprüfung arbeitet dann mit dem alten Stand
 				w.mgr.CheckUpdates(ctx, p.Name, v)
 			}
-			if status, err := w.CheckTarget(ctx, v); err == nil {
-				w.SetLast(status)
+			if _, err := w.CheckTarget(ctx, v); err == nil {
 				ok = true
 			}
 		}
@@ -309,6 +337,10 @@ func (w *Watcher) Check(ctx context.Context, currentVersion, target string) (*Wa
 	if err := w.getJSON(ctx, w.manifest, &manifest); err != nil {
 		return nil, fmt.Errorf("mojang manifest: %w", err)
 	}
+	if manifest.Latest.Release == "" {
+		// Upstream-Fehler, nicht die Wahl des Admins
+		return nil, fmt.Errorf("mojang manifest ohne neueste Release")
+	}
 	status.LatestVersion = manifest.Latest.Release
 	status.NewerAvailable = manifest.Latest.Release != "" && manifest.Latest.Release != currentVersion
 	if !status.NewerAvailable {
@@ -332,9 +364,18 @@ func (w *Watcher) Check(ctx context.Context, currentVersion, target string) (*Wa
 			newer = append(newer, v.ID)
 		}
 	}
-	if found && len(newer) > 0 {
+	switch {
+	case found && len(newer) == 0:
+		// laufende Version ist neuer als die neueste Release (z. B. eine
+		// Vorabversion) — kein Update, schon gar kein Downgrade
+		status.NewerAvailable = false
+		if target != "" {
+			return nil, ErrUnknownTarget
+		}
+		return status, nil
+	case found:
 		status.Candidates = newer
-	} else {
+	default:
 		status.Candidates = []string{status.LatestVersion}
 	}
 	status.TargetVersion = status.LatestVersion

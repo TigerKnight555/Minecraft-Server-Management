@@ -303,7 +303,7 @@ func (s *Server) handleVersionWatchCheck(w http.ResponseWriter, r *http.Request)
 			s.modmgr.CheckUpdates(ctx, p.Name, version)
 		}
 	}
-	status, err := s.watcher.Check(ctx, version, target)
+	status, err := s.watcher.Choose(ctx, version, target)
 	if errors.Is(err, mods.ErrUnknownTarget) {
 		httpError(w, http.StatusBadRequest, "Minecraft "+target+" ist keine neuere Release als "+version+" — bitte aus der Liste wählen")
 		return
@@ -312,14 +312,6 @@ func (s *Server) handleVersionWatchCheck(w http.ResponseWriter, r *http.Request)
 		httpError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	// gewählte Zielversion für die täglichen Läufe merken; die neueste ist
-	// der Standard und braucht keine Marke
-	if status.Target() == status.LatestVersion {
-		s.watcher.SetTarget("")
-	} else {
-		s.watcher.SetTarget(status.Target())
-	}
-	s.watcher.SetLast(status)
 	s.audit(r.Context(), "version-watch.check", status.Target())
 	writeJSON(w, http.StatusOK, status)
 }

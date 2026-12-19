@@ -164,3 +164,43 @@ func TestNoReadyMessageForOlderTarget(t *testing.T) {
 		t.Fatalf("neuestes Ziel: events = %d, want 1", len(got))
 	}
 }
+
+// Choose merkt eine ältere Wahl, löscht sie bei der neuesten und lässt sie
+// bei einem Fehler unverändert.
+func TestChooseRemembersTarget(t *testing.T) {
+	w, _ := targetWatcher(t, `[]`)
+	ctx := context.Background()
+	if _, err := w.Choose(ctx, "1.21.8", "1.21.9"); err != nil || w.Target() != "1.21.9" || w.Last().TargetVersion != "1.21.9" {
+		t.Fatalf("Wahl 1.21.9: err %v Target() %q", err, w.Target())
+	}
+	if _, err := w.Choose(ctx, "1.21.8", "25w03a"); !errors.Is(err, mods.ErrUnknownTarget) || w.Target() != "1.21.9" {
+		t.Fatalf("Snapshot: err %v Target() %q", err, w.Target())
+	}
+	if _, err := w.Choose(ctx, "1.21.8", ""); err != nil || w.Target() != "" {
+		t.Fatalf("neueste: err %v Target() %q", err, w.Target())
+	}
+}
+
+// Laufende Version neuer als die neueste Release: kein Update, kein Downgrade.
+func TestCheckCurrentNewerThanLatest(t *testing.T) {
+	w, _ := targetWatcher(t, `[]`)
+	st, err := w.Check(context.Background(), "25w03a", "")
+	if err != nil || st.NewerAvailable || len(st.Candidates) != 0 {
+		t.Fatalf("st %+v err %v, want kein Update", st, err)
+	}
+	if _, err := w.Check(context.Background(), "25w03a", "1.21.11"); !errors.Is(err, mods.ErrUnknownTarget) {
+		t.Errorf("Downgrade-Ziel: err = %v", err)
+	}
+}
+
+// Manifest ohne neueste Release ist ein Upstream-Fehler, keine falsche Wahl.
+func TestCheckEmptyLatestIsUpstreamError(t *testing.T) {
+	mgr, _, _ := setup(t)
+	w := mods.NewWatcher(mock.NewModrinth(), mgr, "fabric")
+	srv := newJSONServer(t, map[string]string{"/manifest": `{"latest":{}}`, "/fabric": `[]`})
+	w.SetEndpoints(srv+"/manifest", srv+"/fabric")
+	_, err := w.Check(context.Background(), "1.21.8", "1.21.9")
+	if err == nil || errors.Is(err, mods.ErrUnknownTarget) {
+		t.Errorf("err = %v, want Upstream-Fehler", err)
+	}
+}
