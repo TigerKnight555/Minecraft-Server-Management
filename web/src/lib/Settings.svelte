@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte'
-  import { getSettings, saveSettings, testDiscord, testModrinth, selfUpdateStatus, selfUpdateApply } from './stream.js'
+  import { getSettings, saveSettings, testDiscord, testModrinth, testDropbox, selfUpdateStatus, selfUpdateApply } from './stream.js'
 
   let view = $state(null)
   let error = $state('')
@@ -52,6 +52,22 @@
       info = res.message
     } catch (err) {
       error = err.message
+    }
+  }
+
+  // Dropbox-Test: Ergebnis direkt am Knopf (die Meldung oben ist weit weg)
+  let dbxBusy = $state(false)
+  let dbxResult = $state(null) // { ok, msg }
+  async function doTestDropbox() {
+    dbxBusy = true
+    dbxResult = null
+    try {
+      const res = await testDropbox()
+      dbxResult = { ok: true, msg: res.message }
+    } catch (err) {
+      dbxResult = { ok: false, msg: err.message }
+    } finally {
+      dbxBusy = false
     }
   }
 
@@ -144,6 +160,15 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
       <label>Refresh-Token <span class="dim">({status(view.dropboxToken)})</span>
         <input type="text" bind:value={fields.dropboxToken} /></label>
     </div>
+    {#if view.dropboxReady}
+      <div class="row">
+        <button class="btn" onclick={doTestDropbox} disabled={dbxBusy}>{dbxBusy ? 'prüfe …' : 'Verbindung prüfen'}</button>
+        <span class="dim">prüft die gespeicherten Daten, lädt nichts hoch</span>
+      </div>
+      {#if dbxResult}
+        <p style="color:{dbxResult.ok ? 'var(--accent)' : 'var(--err)'}">{dbxResult.ok ? '✔ ' : '✖ '}{dbxResult.msg}</p>
+      {/if}
+    {/if}
 
     <h3>Modrinth-Modpack (Updates in der Modrinth App)</h3>
     <p class="dim">Status: <strong>{view.modrinthReady ? '✔ eingerichtet — mit „Verbindung prüfen" testen' : 'nicht eingerichtet — Anleitung unten'}</strong></p>

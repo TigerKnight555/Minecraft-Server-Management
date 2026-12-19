@@ -124,6 +124,21 @@ func (s *Server) handleModrinthTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": msg})
 }
 
+// handleDropboxTest prüft die Dropbox-Verbindung ohne Upload (Token frisch
+// einlösen, Rechte, Konto).
+func (s *Server) handleDropboxTest(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	msg, err := s.dropboxCheck(ctx)
+	if err != nil {
+		s.audit(r.Context(), "settings.dropbox.test", "fehlgeschlagen: "+err.Error())
+		httpError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	s.audit(r.Context(), "settings.dropbox.test", "ok")
+	writeJSON(w, http.StatusOK, map[string]string{"message": msg})
+}
+
 // validWebhook accepts Discord webhook URLs incl. the legacy discordapp.com
 // domain and the ptb/canary clients — Discord liefert alle weiterhin aus.
 func validWebhook(v string) bool {

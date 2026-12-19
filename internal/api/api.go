@@ -45,6 +45,7 @@ type Server struct {
 	maintActive       func() bool // Wartungsfenster gerade aktiv?
 	packs             *packpub.Publisher
 	modpack           *modpack.Channel
+	dropboxCheck      func(ctx context.Context) (string, error) // nil = kein Dropbox-Test
 	upgrader          *upgrade.Orchestrator
 	upgradeActive     func() bool                                                    // Ein-Klick-MC-Update läuft? (nil = nie)
 	publishPack       func(ctx context.Context, channels []string, force bool) error // Client-Paket-Versand inkl. Zustands-Pflege
@@ -79,6 +80,7 @@ type Deps struct {
 	MaintActive       func() bool // maintenance.Manager.Active
 	Packs             *packpub.Publisher
 	Modpack           *modpack.Channel
+	DropboxCheck      func(ctx context.Context) (string, error) // dropbox.Client.Check
 	Upgrader          *upgrade.Orchestrator
 	PublishPack       func(ctx context.Context, channels []string, force bool) error // Paket-Versand inkl. Zustands-Pflege
 	Settings          *settings.Store
@@ -122,6 +124,7 @@ func New(d Deps) *Server {
 		maintActive:       d.MaintActive,
 		packs:             d.Packs,
 		modpack:           d.Modpack,
+		dropboxCheck:      d.DropboxCheck,
 		upgrader:          d.Upgrader,
 		publishPack:       d.PublishPack,
 		settings:          d.Settings,
@@ -207,6 +210,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 		mux.HandleFunc("PUT /api/settings", s.handleSaveSettings)
 		mux.HandleFunc("POST /api/settings/discord/test", s.handleTestDiscord)
+		if s.dropboxCheck != nil {
+			mux.HandleFunc("POST /api/settings/dropbox/test", s.handleDropboxTest)
+		}
 	}
 	if s.modpack != nil {
 		mux.HandleFunc("GET /api/modpack", s.handleModpackStatus)

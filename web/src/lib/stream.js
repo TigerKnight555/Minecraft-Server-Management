@@ -243,6 +243,7 @@ export const publishClientPack = (channel) =>
   apiFetch(`/api/mods/publish${channel ? `?channel=${encodeURIComponent(channel)}` : ''}`, { method: 'POST' })
 export const modpackStatus = () => apiFetch('/api/modpack')
 export const testModrinth = () => apiFetch('/api/settings/modrinth/test', { method: 'POST' })
+export const testDropbox = () => apiFetch('/api/settings/dropbox/test', { method: 'POST' })
 
 // --- Mods hinzufügen/entfernen ---
 export const searchMods = (q) => apiFetch(`/api/mods/search?q=${encodeURIComponent(q)}`)

@@ -635,6 +635,7 @@ func main() {
 			},
 			Packs:             packs,
 			Modpack:           mpChannel,
+			DropboxCheck:      dbx.Check,
 			Basepack:          bp,
 			PublishPack:       publishPack,
 			Upgrader:          upgrader,
