@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -123,5 +125,34 @@ func TestSaveAutoPublish(t *testing.T) {
 	}
 	if rec := putSettings(srv, `{"autoPublish":true}`); rec.Code != http.StatusOK || db[settings.KeyAutoPublish] != "" {
 		t.Errorf("an = %d, db = %q", rec.Code, db[settings.KeyAutoPublish])
+	}
+}
+
+func TestDropboxTestRoute(t *testing.T) {
+	store := settings.New(func(string) string { return "" }, func(string, string) {})
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	var fail error
+	srv := New(Deps{Settings: store, Log: log, DropboxCheck: func(context.Context) (string, error) {
+		if fail != nil {
+			return "", fail
+		}
+		return "Verbunden mit Dropbox-Konto „X“", nil
+	}})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/test", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Verbunden") {
+		t.Fatalf("ok: %d %s", rec.Code, rec.Body)
+	}
+	fail = errors.New("Refresh-Token ungültig")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/test", nil))
+	if rec.Code != 502 || !strings.Contains(rec.Body.String(), "Refresh-Token ungültig") {
+		t.Fatalf("fehler: %d %s", rec.Code, rec.Body)
+	}
+	// ohne Dropbox-Client keine Route
+	rec = httptest.NewRecorder()
+	New(Deps{Settings: store, Log: log}).Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/test", nil))
+	if rec.Code == 200 || rec.Code == 502 {
+		t.Errorf("ohne Client: %d", rec.Code)
 	}
 }
