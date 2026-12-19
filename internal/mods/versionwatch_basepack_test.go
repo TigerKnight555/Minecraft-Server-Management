@@ -19,7 +19,7 @@ func TestCheckReportsBasepack(t *testing.T) {
 	})
 	w.SetEndpoints(srv+"/manifest", srv+"/fabric")
 
-	status, err := w.Check(ctx, "1.21.11")
+	status, err := w.Check(ctx, "1.21.11", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestCheckReportsBasepack(t *testing.T) {
 	w.SetBasepack(func(context.Context, string) (string, bool, bool, error) {
 		return "Fabulously Optimized", false, true, nil
 	})
-	status, err = w.Check(ctx, "1.21.11")
+	status, err = w.Check(ctx, "1.21.11", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestCheckBasepackReadyAndError(t *testing.T) {
 	w.SetEndpoints(srv+"/manifest", srv+"/fabric")
 
 	w.SetBasepack(func(context.Context, string) (string, bool, bool, error) { return "FO", true, true, nil })
-	status, err := w.Check(ctx, "1.21.11")
+	status, err := w.Check(ctx, "1.21.11", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestCheckBasepackReadyAndError(t *testing.T) {
 	}
 
 	w.SetBasepack(func(context.Context, string) (string, bool, bool, error) { return "FO", false, true, errors.New("503") })
-	status, err = w.Check(ctx, "1.21.11")
+	status, err = w.Check(ctx, "1.21.11", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestCheckSkipsPinnedFiles(t *testing.T) {
 		}
 		return -1
 	}
-	before, err := w.Check(ctx, "1.21.11")
+	before, err := w.Check(ctx, "1.21.11", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestCheckSkipsPinnedFiles(t *testing.T) {
 		t.Fatal("Testvoraussetzung: Client-Profil hat Mods")
 	}
 	mgr.SetPinned(func(profile, _ string) bool { return profile == "client" })
-	after, err := w.Check(ctx, "1.21.11")
+	after, err := w.Check(ctx, "1.21.11", "")
 	if err != nil {
 		t.Fatal(err)
 	}

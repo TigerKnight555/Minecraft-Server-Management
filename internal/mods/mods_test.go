@@ -162,7 +162,7 @@ func TestApplyKeepsRemainingUpdateBadges(t *testing.T) {
 func TestWatcherRejectsEmptyVersion(t *testing.T) {
 	mgr, _, _ := setup(t)
 	w := mods.NewWatcher(mock.NewModrinth(), mgr, "fabric")
-	if _, err := w.Check(context.Background(), ""); err == nil {
+	if _, err := w.Check(context.Background(), "", ""); err == nil {
 		t.Error("Check mit leerer Version muss fehlschlagen statt Unsinn zu liefern")
 	}
 }
@@ -204,7 +204,7 @@ func TestWatcherReadiness(t *testing.T) {
 	srv := newJSONServer(t, map[string]string{"/manifest": manifest, "/fabric": fabric})
 	w.SetEndpoints(srv+"/manifest", srv+"/fabric")
 
-	status, err := w.Check(ctx, "1.21.11")
+	status, err := w.Check(ctx, "1.21.11", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestWatcherIgnoresNonModCategories(t *testing.T) {
 		"/fabric":   `[{"version":"1.22","stable":true}]`,
 	})
 	w.SetEndpoints(srv+"/manifest", srv+"/fabric")
-	status, err := w.Check(ctx, "1.21.11")
+	status, err := w.Check(ctx, "1.21.11", "")
 	if err != nil {
 		t.Fatal(err)
 	}

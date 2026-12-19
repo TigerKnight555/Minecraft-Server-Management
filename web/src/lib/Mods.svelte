@@ -36,6 +36,9 @@
   let profile = $state('server')
   let entries = $state([])
   let watch = $state(null)
+  // gewählte Zielversion für „Jetzt prüfen" (Vorauswahl: geprüfte, sonst neueste)
+  let target = $state('')
+  const tgt = (w) => w?.targetVersion || w?.latestVersion || ''
   let busy = $state(false)
   let error = $state('')
   let info = $state('')
@@ -48,6 +51,7 @@
       entries = await listMods(profile)
       const w = await versionWatch()
       watch = w?.checked ? w : null
+      target = tgt(watch)
     } catch (err) {
       error = err.message
     }
@@ -100,8 +104,12 @@
     run(() => applyMods(profile, restart),
       (r) => r.message ?? `${r.applied} Update(s) eingesetzt (Backup ${r.backup})`)
   }
-  const doWatchCheck = () => run(async () => (watch = await versionWatchCheck()),
-    () => 'Versions-Check abgeschlossen')
+  const doWatchCheck = () => run(async () => {
+    // neueste gewählt = Standard, Server merkt sich dann keine Wahl
+    const v = target && target !== watch?.latestVersion ? target : ''
+    watch = await versionWatchCheck(v)
+    target = tgt(watch)
+  }, () => `Versions-Check für ${tgt(watch)} abgeschlossen`)
 
   const profileLabel = (p) => (p === 'server' ? 'Server' : 'Client-Paket')
 
@@ -141,7 +149,7 @@
     <div class="watch">
       {#if watch.newerAvailable}
         <div class="watch-line">
-          <strong>{watch.latestVersion} verfügbar</strong> (aktuell {watch.currentVersion}) —
+          <strong>{tgt(watch)} geprüft</strong> (aktuell {watch.currentVersion}{tgt(watch) !== watch.latestVersion ? `, neueste ${watch.latestVersion}` : ''}) —
           Loader {watch.loaderReady ? '✓' : '✗'}
           {#each watch.profiles as p (p.profile)}
             · {p.profile}-Mods {p.ready}/{p.total}
@@ -160,8 +168,8 @@
         <div class="dim-sm">
           Basis-Modpack {watch.basepack.name}:
           {#if watch.basepack.error}konnte nicht geprüft werden
-          {:else if watch.basepack.ready}bereit für {watch.latestVersion}
-          {:else}noch nicht für {watch.latestVersion}{/if}
+          {:else if watch.basepack.ready}bereit für {tgt(watch)}
+          {:else}noch nicht für {tgt(watch)}{/if}
         </div>
       {/if}
       <div class="dim-sm">Geprüft: {new Date(watch.checked).toLocaleString('de-DE')}</div>
@@ -169,7 +177,18 @@
   {:else}
     <div class="empty">Noch kein Versions-Check gelaufen.</div>
   {/if}
-  <button class="btn" onclick={doWatchCheck} disabled={busy}>Jetzt prüfen</button>
+  <div class="row">
+    {#if watch?.candidates?.length > 1}
+      <label class="dim-sm">Zielversion
+        <select bind:value={target} disabled={busy}>
+          {#each watch.candidates as c (c)}
+            <option value={c}>{c}{c === watch.latestVersion ? ' (neueste)' : ''}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+    <button class="btn" onclick={doWatchCheck} disabled={busy}>Jetzt prüfen</button>
+  </div>
 </div>
 
 <AddMod onchange={load} />
@@ -301,6 +320,8 @@
   .badge.staged { background: #14293a; color: #60a5fa; }
   .badge.unmanaged { background: var(--panel-border); color: var(--text-dim); }
   .badge.remove { background: #3a1c1c; color: var(--err); }
+  .row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-top: 0.5rem; }
+  .row select { margin-left: 0.4rem; }
   .row-actions { white-space: nowrap; }
   .row-actions .btn { margin-right: 0.3rem; }
   .warn-msg { color: var(--warn); font-size: 0.85rem; margin: 0.3rem 0; }

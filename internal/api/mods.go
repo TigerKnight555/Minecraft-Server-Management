@@ -3,8 +3,11 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
@@ -272,8 +275,19 @@ func (s *Server) handleVersionWatch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, last)
 }
 
-// handleVersionWatchCheck triggers a readiness check now.
+// handleVersionWatchCheck triggers a readiness check now. Optionaler Body
+// {"version":"…"} wählt die Zielversion (leer = neueste).
 func (s *Server) handleVersionWatchCheck(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Version string `json:"version"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			httpError(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+	}
+	target := strings.TrimSpace(req.Version)
 	version := s.mcVersion()
 	if version == "" {
 		httpError(w, http.StatusConflict, "Minecraft-Version unbekannt (Server startet noch?) — Check in 1–2 Minuten wiederholen")
@@ -289,12 +303,23 @@ func (s *Server) handleVersionWatchCheck(w http.ResponseWriter, r *http.Request)
 			s.modmgr.CheckUpdates(ctx, p.Name, version)
 		}
 	}
-	status, err := s.watcher.Check(ctx, version)
+	status, err := s.watcher.Check(ctx, version, target)
+	if errors.Is(err, mods.ErrUnknownTarget) {
+		httpError(w, http.StatusBadRequest, "Minecraft "+target+" ist keine neuere Release als "+version+" — bitte aus der Liste wählen")
+		return
+	}
 	if err != nil {
 		httpError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	// gewählte Zielversion für die täglichen Läufe merken; die neueste ist
+	// der Standard und braucht keine Marke
+	if status.Target() == status.LatestVersion {
+		s.watcher.SetTarget("")
+	} else {
+		s.watcher.SetTarget(status.Target())
+	}
 	s.watcher.SetLast(status)
-	s.audit(r.Context(), "version-watch.check", status.LatestVersion)
+	s.audit(r.Context(), "version-watch.check", status.Target())
 	writeJSON(w, http.StatusOK, status)
 }

@@ -490,7 +490,10 @@ func main() {
 				for _, p := range modmgr.Profiles() {
 					modmgr.CheckUpdates(rctx, p.Name, version)
 				}
-				if st, err := watcher.Check(rctx, version); err == nil {
+				// Ziel erreicht — gewählte Zielversion verfällt, ab jetzt
+				// wieder die neueste prüfen
+				watcher.SetTarget("")
+				if st, err := watcher.Check(rctx, version, ""); err == nil {
 					watcher.SetLast(st)
 				} else {
 					log.Warn("versions-watch nach update fehlgeschlagen", "err", err)
