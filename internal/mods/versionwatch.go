@@ -3,6 +3,7 @@ package mods
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -28,6 +29,12 @@ type WatchStatus struct {
 	CurrentVersion string            `json:"currentVersion"`
 	LatestVersion  string            `json:"latestVersion"`
 	NewerAvailable bool              `json:"newerAvailable"`
+	// TargetVersion ist die geprüfte Zielversion (Standard: LatestVersion).
+	// Loader, Mods, Nachzügler, Java und Basis-Pack beziehen sich auf sie.
+	TargetVersion string `json:"targetVersion,omitempty"`
+	// Candidates: Releases neuer als CurrentVersion, neueste zuerst — die
+	// wählbaren Zielversionen (keine Snapshots, kein Downgrade).
+	Candidates []string `json:"candidates,omitempty"`
 	LoaderReady    bool              `json:"loaderReady"`
 	Profiles       []ProfileReady    `json:"profiles"`
 	Stragglers     map[string]string `json:"stragglers"` // mod name -> profile
@@ -38,6 +45,21 @@ type WatchStatus struct {
 	// Basepack ist nil, wenn kein Basis-Modpack eingerichtet ist.
 	Basepack *BasepackReady `json:"basepack,omitempty"`
 }
+
+// Target liefert die geprüfte Zielversion; ältere Stände ohne TargetVersion
+// galten immer der neuesten Release.
+func (s *WatchStatus) Target() string {
+	if s == nil {
+		return ""
+	}
+	if s.TargetVersion != "" {
+		return s.TargetVersion
+	}
+	return s.LatestVersion
+}
+
+// ErrUnknownTarget: die gewünschte Zielversion ist keine neuere Release.
+var ErrUnknownTarget = errors.New("zielversion ist keine neuere Minecraft-Release")
 
 type ProfileReady struct {
 	Profile string `json:"profile"`
@@ -54,8 +76,13 @@ type Watcher struct {
 	manifest string // mojang piston-meta URL (overridable in tests)
 	fabric   string // fabric meta URL
 
-	mu   sync.Mutex
-	last *WatchStatus
+	mu     sync.Mutex
+	last   *WatchStatus
+	target string // vom Admin gewählte Zielversion ("" = neueste)
+	// checkMu reiht Prüfen + Ziel merken + Speichern: Tageslauf, „Jetzt
+	// prüfen" und der Lauf nach einem Update dürfen sich nicht überholen,
+	// sonst landet ein Stand mit fremder Zielversion in Last()
+	checkMu sync.Mutex
 	bus  *events.Bus  // optional; nil bus is a safe no-op
 	log  *slog.Logger // optional; nil = still
 
@@ -102,6 +129,59 @@ func (w *Watcher) SetAnnounceStore(get func(key string) string, set func(key, va
 	w.annGet, w.annSet = get, set
 }
 
+// SetTarget merkt die gewählte Zielversion für die täglichen Läufe
+// ("" = neueste). Nur im Speicher: nach einem MSM-Neustart gilt die neueste.
+func (w *Watcher) SetTarget(v string) {
+	w.mu.Lock()
+	w.target = v
+	w.mu.Unlock()
+}
+
+// Target liefert die gemerkte Zielversion ("" = neueste).
+func (w *Watcher) Target() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.target
+}
+
+// CheckTarget prüft die gemerkte Zielversion und speichert das Ergebnis;
+// ist sie keine Kandidatin mehr (Update erledigt, Version veraltet), wird
+// die Wahl verworfen und die neueste geprüft.
+func (w *Watcher) CheckTarget(ctx context.Context, currentVersion string) (*WatchStatus, error) {
+	w.checkMu.Lock()
+	defer w.checkMu.Unlock()
+	t := w.Target()
+	status, err := w.Check(ctx, currentVersion, t)
+	if t != "" && errors.Is(err, ErrUnknownTarget) {
+		w.SetTarget("")
+		status, err = w.Check(ctx, currentVersion, "")
+	}
+	if err != nil {
+		return nil, err
+	}
+	w.SetLast(status)
+	return status, nil
+}
+
+// Choose prüft die gewählte Zielversion ("" = neueste), merkt sie für die
+// täglichen Läufe (die neueste braucht keine Marke) und speichert das
+// Ergebnis. Bei einem Fehler bleiben Wahl und letzter Stand unverändert.
+func (w *Watcher) Choose(ctx context.Context, currentVersion, target string) (*WatchStatus, error) {
+	w.checkMu.Lock()
+	defer w.checkMu.Unlock()
+	status, err := w.Check(ctx, currentVersion, target)
+	if err != nil {
+		return nil, err
+	}
+	if status.Target() == status.LatestVersion || !status.NewerAvailable {
+		w.SetTarget("")
+	} else {
+		w.SetTarget(status.Target())
+	}
+	w.SetLast(status)
+	return status, nil
+}
+
 // Last returns the most recent check result (nil before the first run).
 func (w *Watcher) Last() *WatchStatus {
 	w.mu.Lock()
@@ -141,8 +221,7 @@ func (w *Watcher) Run(ctx context.Context, currentVersion func() string) {
 				// Bereitschaftsprüfung arbeitet dann mit dem alten Stand
 				w.mgr.CheckUpdates(ctx, p.Name, v)
 			}
-			if status, err := w.Check(ctx, v); err == nil {
-				w.SetLast(status)
+			if _, err := w.CheckTarget(ctx, v); err == nil {
 				ok = true
 			}
 		}
@@ -186,7 +265,14 @@ func (w *Watcher) notifyTransitions(prev, cur *WatchStatus) {
 	if cur == nil || !serverReady(cur) {
 		return
 	}
-	announce := !serverReady(prev) || (prev != nil && prev.LatestVersion != cur.LatestVersion)
+	// manuell gewählte ältere Zielversion ist Admin-Sache — die Spieler
+	// erfahren nur von der neuesten Release
+	if cur.Target() != cur.LatestVersion {
+		return
+	}
+	// ein vorheriger Lauf für eine ältere Zielversion hat nichts angekündigt
+	prevAnnounced := serverReady(prev) && prev.Target() == prev.LatestVersion
+	announce := !prevAnnounced || prev.LatestVersion != cur.LatestVersion
 	if w.annGet != nil {
 		announce = w.annGet("version.ready.announced") != cur.LatestVersion
 	}
@@ -224,7 +310,9 @@ func (w *Watcher) getJSON(ctx context.Context, url string, out any) error {
 }
 
 // Check runs one readiness evaluation against the given current version.
-func (w *Watcher) Check(ctx context.Context, currentVersion string) (*WatchStatus, error) {
+// target "" prüft die neueste Release; ein target, das keine neuere Release
+// ist, ergibt ErrUnknownTarget.
+func (w *Watcher) Check(ctx context.Context, currentVersion, target string) (*WatchStatus, error) {
 	if currentVersion == "" {
 		// ohne bekannte Version wäre jedes Ergebnis irreführend
 		return nil, fmt.Errorf("aktuelle Minecraft-Version unbekannt — Check übersprungen")
@@ -241,23 +329,74 @@ func (w *Watcher) Check(ctx context.Context, currentVersion string) (*WatchStatu
 			Release string `json:"release"`
 		} `json:"latest"`
 		Versions []struct {
-			ID  string `json:"id"`
-			URL string `json:"url"`
+			ID   string `json:"id"`
+			Type string `json:"type"`
+			URL  string `json:"url"`
 		} `json:"versions"`
 	}
 	if err := w.getJSON(ctx, w.manifest, &manifest); err != nil {
 		return nil, fmt.Errorf("mojang manifest: %w", err)
 	}
+	if manifest.Latest.Release == "" {
+		// Upstream-Fehler, nicht die Wahl des Admins
+		return nil, fmt.Errorf("mojang manifest ohne neueste Release")
+	}
 	status.LatestVersion = manifest.Latest.Release
 	status.NewerAvailable = manifest.Latest.Release != "" && manifest.Latest.Release != currentVersion
 	if !status.NewerAvailable {
+		if target != "" {
+			return nil, ErrUnknownTarget
+		}
 		return status, nil
+	}
+
+	// 1a. wählbare Zielversionen: Releases vor der laufenden im Manifest
+	// (Mojang listet neueste zuerst). Fehlt die laufende Version im
+	// Manifest, ist nur die neueste sicher „neuer".
+	found := false
+	var newer []string
+	for _, v := range manifest.Versions {
+		if v.ID == currentVersion {
+			found = true
+			break
+		}
+		if v.Type == "release" {
+			newer = append(newer, v.ID)
+		}
+	}
+	switch {
+	case found && len(newer) == 0:
+		// laufende Version ist neuer als die neueste Release (z. B. eine
+		// Vorabversion) — kein Update, schon gar kein Downgrade
+		status.NewerAvailable = false
+		if target != "" {
+			return nil, ErrUnknownTarget
+		}
+		return status, nil
+	case found:
+		status.Candidates = newer
+	default:
+		status.Candidates = []string{status.LatestVersion}
+	}
+	status.TargetVersion = status.LatestVersion
+	if target != "" {
+		ok := false
+		for _, c := range status.Candidates {
+			if c == target {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return nil, ErrUnknownTarget
+		}
+		status.TargetVersion = target
 	}
 
 	// 1b. Java-Anforderung der Zielversion (best effort — ein Fehler hier
 	// darf den Check nicht kippen, RequiredJava bleibt dann 0 = unbekannt)
 	for _, v := range manifest.Versions {
-		if v.ID != status.LatestVersion || v.URL == "" {
+		if v.ID != status.TargetVersion || v.URL == "" {
 			continue
 		}
 		var meta struct {
@@ -266,7 +405,7 @@ func (w *Watcher) Check(ctx context.Context, currentVersion string) (*WatchStatu
 			} `json:"javaVersion"`
 		}
 		if err := w.getJSON(ctx, v.URL, &meta); err != nil {
-			w.logJavaLookupFailed(status.LatestVersion, err)
+			w.logJavaLookupFailed(status.TargetVersion, err)
 		} else {
 			status.RequiredJava = meta.JavaVersion.MajorVersion
 		}
@@ -282,7 +421,7 @@ func (w *Watcher) Check(ctx context.Context, currentVersion string) (*WatchStatu
 		return nil, fmt.Errorf("fabric meta: %w", err)
 	}
 	for _, g := range games {
-		if g.Version == status.LatestVersion {
+		if g.Version == status.TargetVersion {
 			status.LoaderReady = true
 			break
 		}
@@ -306,7 +445,7 @@ func (w *Watcher) Check(ctx context.Context, currentVersion string) (*WatchStatu
 				continue
 			}
 			pr.Total++
-			ok, err := w.api.ProjectSupports(ctx, e.ProjectID, w.loader, status.LatestVersion)
+			ok, err := w.api.ProjectSupports(ctx, e.ProjectID, w.loader, status.TargetVersion)
 			if err != nil {
 				continue // einzelner Fehler darf den Check nicht kippen
 			}
@@ -322,8 +461,8 @@ func (w *Watcher) Check(ctx context.Context, currentVersion string) (*WatchStatu
 		}
 		status.Profiles = append(status.Profiles, pr)
 	}
-	if w.basepack != nil && status.LatestVersion != "" {
-		if name, ready, set, err := w.basepack(ctx, status.LatestVersion); err != nil {
+	if w.basepack != nil && status.TargetVersion != "" {
+		if name, ready, set, err := w.basepack(ctx, status.TargetVersion); err != nil {
 			status.Basepack = &BasepackReady{Name: name, Error: err.Error()}
 		} else if set {
 			status.Basepack = &BasepackReady{Name: name, Ready: ready}

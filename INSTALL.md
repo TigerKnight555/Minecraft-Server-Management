@@ -113,6 +113,12 @@ den kompletten Sprung: Warnung → Pflicht-Backup (Rollback-Punkt!) →
 Server-Mods → Server-Neuerstellung mit neuer Version + frischem Loader →
 Client-Mods → neues Mod-Paket für die Spieler (wenn Dropbox eingerichtet).
 
+Nicht die neueste Version gewünscht (z. B. weil eine wichtige Mod nur bis
+1.21.10 existiert)? Im Mods-Tab unter „Minecraft-Version" die Zielversion
+wählen und „Jetzt prüfen" — zur Wahl stehen nur Releases, die neuer sind als
+die laufende. Die Kachel zeigt dann diese Version, und „Jetzt updaten"
+springt genau dorthin. Die Wahl gilt bis zum Update oder bis MSM neu startet.
+
 ## MSM aktualisieren
 
 Einstellungen-Tab → „MSM-Version" → „Auf vX.Y.Z aktualisieren", sobald ein

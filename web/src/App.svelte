@@ -21,8 +21,10 @@
   const basepackLine = (w) => {
     const b = w.basepack
     if (b.error) return `${b.name}: konnte nicht geprüft werden`
-    return b.ready ? `${b.name}: bereit für ${w.latestVersion}` : `${b.name}: noch nicht für ${w.latestVersion}`
+    return b.ready ? `${b.name}: bereit für ${tgt(w)}` : `${b.name}: noch nicht für ${tgt(w)}`
   }
+  // geprüfte Zielversion (Standard: neueste Release)
+  const tgt = (w) => w?.targetVersion || w?.latestVersion || ''
   let watch = $state(null) // letzter Versions-Watch (läuft serverseitig täglich)
 
   let upgradeStatus = $state('')
@@ -44,7 +46,7 @@
   }
 
   async function doUpgrade() {
-    const v = watch?.latestVersion
+    const v = tgt(watch)
     if (!v) return
     if (!confirm(
       `Minecraft-Update auf ${v} starten?\n\n` +
@@ -77,6 +79,12 @@
     loadWatch()
     const t = setInterval(loadWatch, 5 * 60 * 1000)
     return () => clearInterval(t)
+  })
+
+  // zurück aufs Dashboard: Kachel frisch laden — im Mods-Tab kann gerade eine
+  // andere Zielversion geprüft worden sein, „Jetzt updaten" soll genau die nehmen
+  $effect(() => {
+    if (tab === 'dashboard' && authChecked) loadWatch()
   })
 
   // Update-Bereitschaft: neue Version + Loader ok + ALLE Server-Mods bereit
@@ -217,7 +225,8 @@
         <div class="value" style="font-size:1.1rem">aktuell</div>
         <div class="detail">{watch.currentVersion}</div>
       {:else}
-        <div class="value" style="font-size:1.1rem">{watch.latestVersion} verfügbar</div>
+        <div class="value" style="font-size:1.1rem">{tgt(watch)} {tgt(watch) === watch.latestVersion ? 'verfügbar' : 'gewählt'}</div>
+        {#if tgt(watch) !== watch.latestVersion}<div class="detail">neueste: {watch.latestVersion}</div>{/if}
         <div class="detail">
           {#if upgradeStatus}
             ⏳ {upgradeStatus}

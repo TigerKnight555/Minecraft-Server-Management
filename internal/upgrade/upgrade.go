@@ -210,8 +210,8 @@ func (o *Orchestrator) checkLocked(version string) error {
 	if last == nil || !last.NewerAvailable {
 		return fmt.Errorf("kein Update verfügbar (Versions-Watch lief noch nicht?)")
 	}
-	if version != last.LatestVersion {
-		return fmt.Errorf("angefragte Version %q ist nicht die geprüfte Zielversion %q", version, last.LatestVersion)
+	if version != last.Target() {
+		return fmt.Errorf("angefragte Version %q ist nicht die geprüfte Zielversion %q", version, last.Target())
 	}
 	if !last.LoaderReady {
 		return fmt.Errorf("fabric-Loader unterstützt %s noch nicht", version)
@@ -569,7 +569,7 @@ func (o *Orchestrator) finish(ctx context.Context, version string) error {
 // anderes.
 func (o *Orchestrator) clientStragglers(version string, nowAvailable map[string]bool) []string {
 	last := o.watch.Last()
-	if last == nil || last.LatestVersion != version {
+	if last == nil || last.Target() != version {
 		return nil
 	}
 	var out []string
