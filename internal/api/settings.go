@@ -89,6 +89,13 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
+	// von Hand geänderte Dropbox-Daten sind kein Dialog-Zugang (PKCE) mehr
+	for f, ptr := range map[string]*string{"dropboxKey": req.DropboxKey, "dropboxSecret": req.DropboxSecret, "dropboxToken": req.DropboxToken} {
+		if _, ok := changed(ptr, f); ok {
+			writes = append(writes, func() { s.settings.Set(settings.KeyDropboxPKCE, "") })
+			break
+		}
+	}
 	collect(req.DropboxKey, "dropboxKey", settings.KeyDropboxKey, "settings.dropbox", "app-key")
 	collect(req.DropboxSecret, "dropboxSecret", settings.KeyDropboxSecret, "settings.dropbox", "app-secret")
 	collect(req.DropboxToken, "dropboxToken", settings.KeyDropboxToken, "settings.dropbox", "refresh-token")
@@ -141,48 +148,60 @@ func (s *Server) handleDropboxTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": msg})
 }
 
-// handleDropboxConnect führt den Verbindungs-Dialog zu Ende: Code gegen
-// Refresh-Token tauschen, Rechte + Konto prüfen und erst dann App-Key,
-// Secret und Token speichern. Leere Key/Secret = die gespeicherten nehmen.
-// Fehler tragen den Dialog-Schritt ("app", "code", "network"), zu dem das
-// UI zurückspringt; die alten Zugangsdaten bleiben dann unverändert.
-func (s *Server) handleDropboxConnect(w http.ResponseWriter, r *http.Request) {
+// dropboxLinkError antwortet mit Meldung und Dialog-Schritt ("app", "code",
+// "network"), an dem sich der Fehler beheben lässt.
+func dropboxLinkError(w http.ResponseWriter, err error) {
+	step := ""
+	var le *dropbox.LinkError
+	if errors.As(err, &le) {
+		step = le.Step
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "step": step})
+}
+
+// handleDropboxStart liefert den Freigabe-Link samt PKCE-Verifier; der
+// Browser schickt den Verifier mit dem Code zurück.
+func (s *Server) handleDropboxStart(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		AppKey    string `json:"appKey"`
-		AppSecret string `json:"appSecret"`
-		Code      string `json:"code"`
+		AppKey string `json:"appKey"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	cur := s.settings.DropboxConfig()
-	key, secret := strings.TrimSpace(req.AppKey), strings.TrimSpace(req.AppSecret)
-	if key == "" {
-		key = cur.AppKey
-	}
-	if secret == "" {
-		secret = cur.AppSecret
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	linked, err := s.dropboxExchange(ctx, key, secret, strings.TrimSpace(req.Code))
+	start, err := dropbox.StartAuth(strings.TrimSpace(req.AppKey))
 	if err != nil {
-		s.audit(r.Context(), "settings.dropbox.connect", "fehlgeschlagen: "+err.Error())
-		step := ""
-		var le *dropbox.LinkError
-		if errors.As(err, &le) {
-			step = le.Step
-		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "step": step})
+		dropboxLinkError(w, err)
 		return
 	}
-	s.settings.Set(settings.KeyDropboxKey, key)
-	s.settings.Set(settings.KeyDropboxSecret, secret)
-	s.settings.Set(settings.KeyDropboxToken, linked.RefreshToken)
+	writeJSON(w, http.StatusOK, start)
+}
+
+// handleDropboxConnect schließt den Verbindungs-Dialog ab: Code einlösen,
+// prüfen und erst dann speichern. Bei Fehlern bleibt der alte Zugang.
+func (s *Server) handleDropboxConnect(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AppKey   string `json:"appKey"`
+		Verifier string `json:"verifier"`
+		Code     string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		httpError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	key := strings.TrimSpace(req.AppKey)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	linked, err := s.dropboxExchange(ctx, key, req.Verifier, strings.TrimSpace(req.Code))
+	if err != nil {
+		s.audit(r.Context(), "settings.dropbox.connect", "fehlgeschlagen: "+err.Error())
+		dropboxLinkError(w, err)
+		return
+	}
+	s.settings.SetDropboxLink(key, linked.RefreshToken)
 	s.audit(r.Context(), "settings.dropbox.connect", "verbunden mit konto „"+linked.Account+"“ (werte nicht protokolliert)")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"message": "Verbunden mit Dropbox-Konto „" + linked.Account + "“ — Rechte vollständig",
+		"message": "Verbunden mit Dropbox-Konto „" + linked.Account + "“",
 		"view":    s.settings.View(),
 		"values":  s.settings.Values(),
 	})

@@ -1,25 +1,26 @@
 # Dropbox verbinden (geführter Dialog) — Design
 
-Stand: 2026-12-19 · Branch `feature/dropbox-connect` · Vault: „MSM – Benachrichtigungen & Integrationen"
+Stand: 2026-12-22 (überarbeitet) · Branch `feature/dropbox-connect` · Vault: „MSM – Benachrichtigungen & Integrationen"
 
 ## Ziel
 
-Statt curl-Befehle abzutippen, führt ein Dialog im Einstellungen-Tab durch die Verknüpfung: Link öffnen, bei Dropbox freigeben, Code einfügen — MSM tauscht den Code selbst gegen den Refresh-Token und speichert ihn.
+MSM nimmt dem Nutzer beim Verbinden alles ab, was Dropbox zulässt: kein curl, kein App-Secret, kein Refresh-Token, kein „Speichern".
 
-## Ablauf (4 Schritte, Fortschrittsbalken)
+## Ablauf
 
-1. **App:** Checkliste der Rechte (`files.content.write/read`, `sharing.write/read`), App-Key + App-Secret (vorausgefüllt, falls gespeichert).
-2. **Freigeben:** Knopf öffnet `https://www.dropbox.com/oauth2/authorize?client_id=<key>&response_type=code&token_access_type=offline` in neuem Tab.
-3. **Code:** einfügen → `POST /api/settings/dropbox/connect {appKey, appSecret, code}` → Server tauscht den Code (`grant_type=authorization_code`), prüft Rechte, fragt Konto ab und speichert **erst bei Erfolg** App-Key, Secret und Refresh-Token. Leere Key/Secret = gespeicherte Werte.
-4. **Fertig:** „✔ Verbunden mit Dropbox-Konto …".
+1. **App** (nur beim ersten Mal): Dropbox-App anlegen, vier Rechte anhaken, App-Key einfügen. Ist ein App-Key gespeichert, startet der Dialog direkt bei Schritt 2.
+2. **Freigeben:** „Dropbox öffnen" → erlauben → Code kopieren → einfügen. Das Einfügen verbindet automatisch.
+3. **Fertig:** Kontoname.
 
-Fehler tragen den Schritt, zu dem der Dialog zurückspringt (`dropbox.LinkError.Step`): `app` (Key/Secret falsch, Rechte fehlen), `code` (abgelaufen/benutzt), `network`. Bei Fehlern bleiben die alten Zugangsdaten unverändert; Audit ohne Werte.
+## Technik
 
-## Nicht gebaut
+- **PKCE statt App-Secret:** `POST /api/settings/dropbox/start {appKey}` liefert Freigabe-Link + Verifier (serverseitig erzeugt, weil `crypto.subtle` im Browser nur über https verfügbar ist). `POST …/connect {appKey, verifier, code}` tauscht den Code, prüft die Rechte, löst den Refresh-Token einmal probeweise ein und speichert erst dann.
+- `settings.dropbox.pkce = "1"` kennzeichnet einen Dialog-Zugang: gilt ohne Secret, ein Secret aus der `.env` wird ignoriert (kann zu einer anderen App gehören). Änderungen von Hand löschen die Marke. Alte Zugänge mit Secret laufen unverändert weiter.
+- Fehler tragen den Schritt: `app` (App-Key, Rechte, „Allow public clients" aus), `code` (Feld wird geleert), `network` (Code bleibt stehen, erneut versuchen). Bei Fehlern bleibt der alte Zugang.
+- Nach Erfolg übernimmt der Einstellungen-Tab nur die Dropbox-Felder; ungespeicherte Eingaben in anderen Feldern bleiben.
 
-- **Laufzeit einstellbar:** Der Refresh-Token von Dropbox läuft nie ab (gilt bis zum Trennen der App); der Zugriffs-Token gilt fest 4 h und wird von MSM erneuert. Nichts einzustellen.
-- **Automatischer Rücksprung von Dropbox:** Redirect-URIs nur für `https` oder `localhost`, das Dashboard läuft per `http://LAN-IP` — daher Code kopieren.
+## Grenzen
 
-## Tests
-
-`dropbox.Exchange` gegen Fake (ok, Code abgelaufen, falsche App, fehlende Rechte, fehlende Eingaben, nicht erreichbar); API-Route (Fehler speichert nichts und liefert `step`, Fallback auf gespeicherte Key/Secret, Erfolg speichert alle drei). Live im Mock gegen echtes Dropbox mit Dummy-App: Rücksprung auf Schritt 1 mit „App-Key oder App-Secret falsch".
+- **Kein automatischer Rücksprung:** Redirect-URIs nur `https` oder `localhost`; das Dashboard läuft über `http://LAN-IP`.
+- **Laufzeit:** Ohne Angabe gilt der Refresh-Token unbegrenzt. Dropbox kennt optional `refresh_token_expiration_seconds` zum Verkürzen; nicht eingebaut, weil „so lang wie möglich" gewünscht ist.
+- **App anlegen** bleibt Handarbeit. Eine mitgelieferte MSM-App würde auch das ersparen (Entwicklungsstatus: bis 500 Nutzer, ab 50 Freigabe durch Dropbox nötig) — nicht gebaut.

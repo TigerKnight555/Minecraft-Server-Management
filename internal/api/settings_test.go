@@ -159,44 +159,49 @@ func TestDropboxTestRoute(t *testing.T) {
 }
 
 func TestDropboxConnectRoute(t *testing.T) {
-	db := map[string]string{"settings.dropbox.key": "oldkey", "settings.dropbox.secret": "oldsecret", "settings.dropbox.token": "oldtoken"}
+	t.Setenv("MSM_DROPBOX_APP_SECRET", "env-secret-einer-anderen-app")
+	db := map[string]string{"settings.dropbox.key": "oldkey12", "settings.dropbox.secret": "oldsecret", "settings.dropbox.token": "oldtoken"}
 	store := settings.New(func(k string) string { return db[k] }, func(k, v string) { db[k] = v })
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	var gotKey, gotSecret string
-	srv := New(Deps{Settings: store, Log: log, DropboxExchange: func(_ context.Context, key, secret, code string) (dropbox.Linked, error) {
-		gotKey, gotSecret = key, secret
-		if code != "GOOD" {
-			return dropbox.Linked{}, &dropbox.LinkError{Step: "code", Msg: "Code abgelaufen"}
+	srv := New(Deps{Settings: store, Log: log, DropboxExchange: func(_ context.Context, key, verifier, code string) (dropbox.Linked, error) {
+		if code != "GOOD" || verifier != "V" {
+			return dropbox.Linked{}, &dropbox.LinkError{Step: "code", Msg: "Code ungültig"}
 		}
-		return dropbox.Linked{RefreshToken: "newtoken", Account: "Simon S"}, nil
+		return dropbox.Linked{RefreshToken: "newtoken", Account: "Test Konto"}, nil
 	}})
-	post := func(body string) *httptest.ResponseRecorder {
+	post := func(path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/connect", strings.NewReader(body)))
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/"+path, strings.NewReader(body)))
 		return rec
 	}
 
-	// Fehler: Schritt im Body, nichts gespeichert
-	rec := post(`{"appKey":"newkey","appSecret":"newsecret","code":"OLD"}`)
-	if rec.Code != 502 || !strings.Contains(rec.Body.String(), `"step":"code"`) {
+	if rec := post("start", `{"appKey":" newkey123 "}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "client_id=newkey123") || !strings.Contains(rec.Body.String(), "verifier") {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	if rec := post("start", `{"appKey":"kein key"}`); rec.Code != 502 || !strings.Contains(rec.Body.String(), `"step":"app"`) {
+		t.Fatalf("start falsch: %d %s", rec.Code, rec.Body)
+	}
+
+	// Fehler: Schritt im Body, alter Zugang bleibt
+	rec := post("connect", `{"appKey":"newkey123","verifier":"V","code":"OLD"}`)
+	if rec.Code != 502 || !strings.Contains(rec.Body.String(), `"step":"code"`) || store.DropboxConfig().RefreshToken != "oldtoken" {
 		t.Fatalf("fehler: %d %s", rec.Code, rec.Body)
 	}
-	if db["settings.dropbox.key"] != "oldkey" || db["settings.dropbox.token"] != "oldtoken" {
-		t.Fatalf("bei Fehler gespeichert: %v", db)
+
+	// Erfolg: ohne Secret vollständig, auch wenn die .env noch eins hat
+	rec = post("connect", `{"appKey":"newkey123","verifier":"V","code":" GOOD "}`)
+	want := dropbox.Config{AppKey: "newkey123", RefreshToken: "newtoken", PKCE: true}
+	if cfg := store.DropboxConfig(); rec.Code != 200 || cfg != want || !cfg.Complete() {
+		t.Fatalf("erfolg: %d %+v", rec.Code, cfg)
 	}
 
-	// leere Key/Secret: gespeicherte nehmen
-	rec = post(`{"code":"GOOD"}`)
-	if rec.Code != 200 || gotKey != "oldkey" || gotSecret != "oldsecret" || db["settings.dropbox.token"] != "newtoken" {
-		t.Fatalf("fallback: %d key=%q secret=%q db=%v", rec.Code, gotKey, gotSecret, db)
+	// unverändertes Speichern lässt den Zugang in Ruhe, Handeingabe ersetzt ihn
+	putSettings(srv, `{"dropboxKey":"newkey123","dropboxSecret":"","dropboxToken":"newtoken"}`)
+	if store.DropboxConfig() != want {
+		t.Errorf("nach Speichern: %+v", store.DropboxConfig())
 	}
-
-	// neue Key/Secret: alle drei gespeichert, Token nicht in der Antwort-Meldung
-	rec = post(`{"appKey":" newkey ","appSecret":"newsecret","code":"GOOD"}`)
-	if rec.Code != 200 || db["settings.dropbox.key"] != "newkey" || db["settings.dropbox.secret"] != "newsecret" {
-		t.Fatalf("neu: %d db=%v", rec.Code, db)
-	}
-	if !strings.Contains(rec.Body.String(), "Simon S") {
-		t.Errorf("antwort ohne Konto: %s", rec.Body)
+	putSettings(srv, `{"dropboxKey":"newkey123","dropboxSecret":"hand","dropboxToken":"handtoken"}`)
+	if cfg := store.DropboxConfig(); cfg.PKCE || cfg.AppSecret != "hand" {
+		t.Errorf("nach Handeingabe: %+v", cfg)
 	}
 }

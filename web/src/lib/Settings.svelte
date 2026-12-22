@@ -61,7 +61,9 @@
   function dbxClosed(res) {
     dbxDialog = false
     if (res?.view) {
-      apply(res)
+      // nur Dropbox übernehmen — ungespeicherte Eingaben in anderen Feldern bleiben
+      view = res.view
+      for (const f of ['dropboxKey', 'dropboxSecret', 'dropboxToken']) fields[f] = res.values[f] ?? ''
       dbxResult = { ok: true, msg: res.message }
     }
   }
@@ -162,31 +164,33 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
     </p>
 
     <h3>Dropbox (Client-Paket-Verteilung)</h3>
-    <p class="dim">Status: <strong>{view.dropboxReady ? '✔ einsatzbereit' : 'nicht verbunden'}</strong></p>
+    <p class="dim">Status: <strong>{view.dropboxReady ? '✔ eingerichtet' : 'nicht verbunden'}</strong></p>
     <div class="row">
-      <button class="btn accent" onclick={() => (dbxDialog = true)}>{view.dropboxReady ? 'Neu mit Dropbox verbinden …' : 'Mit Dropbox verbinden …'}</button>
-      <span class="dim">führt Schritt für Schritt durch die Verknüpfung</span>
-    </div>
-    {#if dbxDialog}
-      <DropboxConnect appKey={fields.dropboxKey} appSecret={fields.dropboxSecret} onclose={dbxClosed} />
-    {/if}
-    <div class="grid">
-      <label>App-Key <span class="dim">({status(view.dropboxKey)})</span>
-        <input type="text" bind:value={fields.dropboxKey} /></label>
-      <label>App-Secret <span class="dim">({status(view.dropboxSecret)})</span>
-        <input type="text" bind:value={fields.dropboxSecret} /></label>
-      <label>Refresh-Token <span class="dim">({status(view.dropboxToken)})</span>
-        <input type="text" bind:value={fields.dropboxToken} /></label>
-    </div>
-    {#if view.dropboxReady}
-      <div class="row">
+      {#if view.dropboxReady}
         <button class="btn" onclick={doTestDropbox} disabled={dbxBusy}>{dbxBusy ? 'prüfe …' : 'Verbindung prüfen'}</button>
-        <span class="dim">prüft die gespeicherten Daten, lädt nichts hoch</span>
-      </div>
-      {#if dbxResult}
-        <p style="color:{dbxResult.ok ? 'var(--accent)' : 'var(--err)'}">{dbxResult.ok ? '✔ ' : '✖ '}{dbxResult.msg}</p>
+        <button class="btn" class:accent={dbxResult?.ok === false} onclick={() => (dbxDialog = true)}>Neu verbinden</button>
+      {:else}
+        <button class="btn accent" onclick={() => (dbxDialog = true)}>Mit Dropbox verbinden</button>
       {/if}
+    </div>
+    {#if dbxResult}
+      <p class={dbxResult.ok ? 'ok-msg' : 'err-msg'}>{dbxResult.ok ? '✔ ' : '✖ '}{dbxResult.msg}</p>
     {/if}
+    {#if dbxDialog}
+      <DropboxConnect appKey={fields.dropboxKey} onclose={dbxClosed} />
+    {/if}
+    <details class="howto manual">
+      <summary>Zugangsdaten von Hand eintragen (normalerweise nicht nötig)</summary>
+      <div class="grid">
+        <label>App-Key <span class="dim">({status(view.dropboxKey)})</span>
+          <input type="text" bind:value={fields.dropboxKey} /></label>
+        <label>App-Secret <span class="dim">({status(view.dropboxSecret)} — nach „Mit Dropbox verbinden" nicht nötig)</span>
+          <input type="text" bind:value={fields.dropboxSecret} /></label>
+        <label>Refresh-Token <span class="dim">({status(view.dropboxToken)})</span>
+          <input type="text" bind:value={fields.dropboxToken} /></label>
+      </div>
+      <p class="dim">Danach unten auf „Speichern" klicken.</p>
+    </details>
 
     <h3>Modrinth-Modpack (Updates in der Modrinth App)</h3>
     <p class="dim">Status: <strong>{view.modrinthReady ? '✔ eingerichtet — mit „Verbindung prüfen" testen' : 'nicht eingerichtet — Anleitung unten'}</strong></p>
@@ -224,24 +228,6 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
     {/if}
 
     <details class="howto">
-      <summary>📖 Manuell ohne Dialog (für Fortgeschrittene): Dropbox-Zugangsdaten per curl beschaffen</summary>
-      <ol>
-        <li><a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noreferrer">dropbox.com/developers/apps</a> öffnen (mit deinem Dropbox-Konto anmelden) → <strong>„Create app"</strong></li>
-        <li>Auswahl: <strong>„Scoped access"</strong> → <strong>„App folder"</strong> (die App sieht nur ihren eigenen Ordner — die Pakete landen in <code>Apps/&lt;App-Name&gt;/MSM/</code>) → Name vergeben (muss Dropbox-weit eindeutig sein, z. B. <code>msm-meinserver</code>) → „Create app"</li>
-        <li>Auf der App-Seite: Reiter <strong>„Permissions"</strong> → Haken bei <code>files.content.write</code>, <code>files.content.read</code>, <code>sharing.write</code>, <code>sharing.read</code> → unten <strong>„Submit"</strong>. <em>Wichtig: VOR dem nächsten Schritt — sonst gilt der Token ohne diese Rechte und alles muss wiederholt werden.</em></li>
-        <li>Reiter <strong>„Settings"</strong>: dort stehen <strong>App key</strong> und <strong>App secret</strong> („Show" klicken) → beide oben eintragen</li>
-        <li>Autorisierungs-Code holen — diese URL im Browser öffnen, <code>APP_KEY</code> ersetzen:<br />
-          <code>https://www.dropbox.com/oauth2/authorize?client_id=APP_KEY&response_type=code&token_access_type=offline</code><br />
-          → „Zulassen" → den angezeigten Code kopieren (einmalig gültig, wenige Minuten)</li>
-        <li>Refresh-Token tauschen — im Terminal (PC oder Server), <code>CODE/APP_KEY/APP_SECRET</code> ersetzen (Windows-PowerShell: <code>curl.exe</code> statt <code>curl</code> schreiben):<br />
-          <code>curl https://api.dropbox.com/oauth2/token -d code=CODE -d grant_type=authorization_code -u APP_KEY:APP_SECRET</code><br />
-          → <strong>erst prüfen:</strong> <code>"scope"</code> in der Antwort muss <code>files.content.write</code> und <code>sharing.write</code> enthalten. Steht dort nur <code>account_info.read</code>, wurden die Rechte aus Schritt 3 nicht übernommen → dort „Submit" klicken und Schritt 5+6 wiederholen.<br />
-          → dann den Wert von <code>"refresh_token"</code> kopieren (NICHT den <code>access_token</code> — der läuft nach 4 h ab) → oben eintragen</li>
-        <li><strong>Speichern</strong> → Status muss auf „✔ einsatzbereit" springen → Probelauf: Mods-Tab → Profil „Client-Paket" → „Client-Paket veröffentlichen"</li>
-      </ol>
-      <p class="dim">Der Refresh-Token läuft nicht ab; MSM holt sich damit selbstständig kurzlebige Zugriffstoken. Bei Fehler „invalid_grant": Code war abgelaufen/verbraucht — Schritt 5+6 wiederholen.</p>
-    </details>
-    <details class="howto">
       <summary>📖 Anleitung: Modrinth-Modpack einrichten (einmalig, ~5 Minuten)</summary>
       <ol>
         <li><a href="https://modrinth.com" target="_blank" rel="noreferrer">modrinth.com</a> → anmelden → <strong>„Create a project"</strong> → Typ <strong>Modpack</strong> → Name, kurze Beschreibung, Lizenz und Icon eintragen. Den <strong>Slug</strong> (Teil der Adresse, z. B. <code>mein-server-pack</code>) oben als Projekt eintragen.</li>
@@ -278,6 +264,8 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
   .check input { padding: 0; }
   .ok-msg { color: var(--accent); font-size: 0.85rem; margin: 0.4rem 0; }
   .howto { margin-top: 1.2rem; font-size: 0.85rem; }
+  .howto.manual { margin: 0.4rem 0 0.9rem; }
+  .howto.manual .grid { margin-top: 0.6rem; }
   .howto summary { cursor: pointer; color: var(--text); }
   .howto ol { margin: 0.6rem 0 0 1.2rem; display: flex; flex-direction: column; gap: 0.5rem; }
   .howto code {

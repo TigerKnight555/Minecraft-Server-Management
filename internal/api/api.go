@@ -47,7 +47,7 @@ type Server struct {
 	packs             *packpub.Publisher
 	modpack           *modpack.Channel
 	dropboxCheck      func(ctx context.Context) (string, error) // nil = kein Dropbox-Test
-	dropboxExchange   func(ctx context.Context, key, secret, code string) (dropbox.Linked, error)
+	dropboxExchange   func(ctx context.Context, key, verifier, code string) (dropbox.Linked, error)
 	upgrader          *upgrade.Orchestrator
 	upgradeActive     func() bool                                                    // Ein-Klick-MC-Update läuft? (nil = nie)
 	publishPack       func(ctx context.Context, channels []string, force bool) error // Client-Paket-Versand inkl. Zustands-Pflege
@@ -83,7 +83,7 @@ type Deps struct {
 	Packs             *packpub.Publisher
 	Modpack           *modpack.Channel
 	DropboxCheck      func(ctx context.Context) (string, error) // dropbox.Client.Check
-	DropboxExchange   func(ctx context.Context, key, secret, code string) (dropbox.Linked, error) // dropbox.Client.Exchange
+	DropboxExchange   func(ctx context.Context, key, verifier, code string) (dropbox.Linked, error) // dropbox.Client.Exchange
 	Upgrader          *upgrade.Orchestrator
 	PublishPack       func(ctx context.Context, channels []string, force bool) error // Paket-Versand inkl. Zustands-Pflege
 	Settings          *settings.Store
@@ -218,6 +218,7 @@ func (s *Server) Handler() http.Handler {
 			mux.HandleFunc("POST /api/settings/dropbox/test", s.handleDropboxTest)
 		}
 		if s.dropboxExchange != nil {
+			mux.HandleFunc("POST /api/settings/dropbox/start", s.handleDropboxStart)
 			mux.HandleFunc("POST /api/settings/dropbox/connect", s.handleDropboxConnect)
 		}
 	}
