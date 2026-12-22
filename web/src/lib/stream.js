@@ -233,6 +233,10 @@ export const versionWatchCheck = (version = '') =>
 export const restorePlayer = (uuid, snapshot) =>
   apiFetch('/api/backup/restore-player', { method: 'POST', body: JSON.stringify({ uuid, snapshot }) })
 export const listSnapshots = (refresh) => apiFetch('/api/backup/snapshots' + (refresh ? '?refresh=1' : ''))
+export const worldStatus = () => apiFetch('/api/backup/world')
+export const resetWorld = (snapshot) => apiFetch('/api/backup/world', { method: 'POST', body: JSON.stringify({ snapshot }) })
+export const undoWorld = () => apiFetch('/api/backup/world/undo', { method: 'POST' })
+export const discardWorld = () => apiFetch('/api/backup/world/discard', { method: 'POST' })
 export const selfBackupStatus = () => apiFetch('/api/backup/self')
 export const restoreTestStatus = () => apiFetch('/api/backup/test')
 export const startRestoreTest = () => apiFetch('/api/backup/test', { method: 'POST' })

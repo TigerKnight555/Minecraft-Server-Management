@@ -110,8 +110,8 @@ func (r *Restore) remember(list []Snapshot) {
 }
 
 func (r *Restore) browse(ctx context.Context, body string) (string, error) {
-	if r.testing.Load() {
-		return "", errTesting
+	if err := r.occupied(); err != nil {
+		return "", err
 	}
 	script := browseHead + body + "echo \"" + endMarker + "\"\n"
 	logs, _, err := r.runJob(ctx, script, "backups lesen", min(r.PollStep, time.Second), r.Timeout)

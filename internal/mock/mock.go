@@ -26,9 +26,13 @@ type Docker struct {
 	start   time.Time
 	mu      sync.Mutex
 	Actions []string
+	JobDir  string        // Job-Verzeichnis von mc-restore; daneben liegt data/world
+	Delay   time.Duration // so lange „dauert" das Holen einer Welt
 }
 
-func NewDocker() *Docker { return &Docker{start: time.Now()} }
+func NewDocker() *Docker {
+	return &Docker{start: time.Now(), JobDir: filepath.Join(os.TempDir(), "msm-mock"), Delay: 3 * time.Second}
+}
 
 func (d *Docker) ListContainers(context.Context) ([]collector.Container, error) {
 	return []collector.Container{
@@ -44,6 +48,15 @@ func (d *Docker) ListContainers(context.Context) ([]collector.Container, error) 
 func (d *Docker) InspectContainer(_ context.Context, id string) (collector.ContainerDetail, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if strings.HasPrefix(id, "aaaa") { // Minecraft läuft, bis es jemand stoppt
+		running := true
+		for _, a := range d.Actions {
+			if strings.HasSuffix(a, ":"+id) {
+				running = a != "stop:"+id
+			}
+		}
+		return collector.ContainerDetail{Running: running, StartedAt: d.start}, nil
+	}
 	for i := len(d.Actions) - 1; i >= 0; i-- {
 		if d.Actions[i] == "start:"+id {
 			return collector.ContainerDetail{
@@ -58,8 +71,12 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
 	if id == "mc-restore" {
 		// Restore-Test: legt wie der echte Container den Testordner an
-		job := filepath.Join(os.TempDir(), "msm-mock")
-		if script, _ := os.ReadFile(filepath.Join(job, "run.sh")); strings.Contains(string(script), "--verify") {
+		job := d.JobDir
+		script, _ := os.ReadFile(filepath.Join(job, "run.sh"))
+		if handled, err := d.worldJob(string(script)); handled {
+			return fakeRestoreLog(), err
+		}
+		if strings.Contains(string(script), "--verify") {
 			time.Sleep(3 * time.Second)
 			if err := backup.WriteSampleWorld(filepath.Join(job, "test", "data", "world")); err != nil {
 				return "", err
@@ -70,6 +87,39 @@ func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
 		return fakeRestoreLog(), nil
 	}
 	return "processed 1234 files, 5.6 GiB in 0:42\nAdded to the repository: 120 MiB\nsnapshot ab12cd34 saved\nmsm-sicherung: 0\n", nil
+}
+
+// worldJob spielt die Skripte von backup.World mit echten Ordnern nach.
+func (d *Docker) worldJob(script string) (bool, error) {
+	world := filepath.Join(d.JobDir, "data", "world")
+	fresh, prev := filepath.Join(d.JobDir, "welt-neu"), filepath.Join(d.JobDir, "welt-vorher")
+	switch {
+	case strings.Contains(script, "--include /data/world --verify"):
+		time.Sleep(d.Delay)
+		return true, backup.WriteSampleWorld(filepath.Join(fresh, "data", "world"))
+	case strings.Contains(script, `mv /data/world "$O"`):
+		if err := os.Rename(world, prev); err != nil {
+			return true, err
+		}
+		if err := os.Rename(filepath.Join(fresh, "data", "world"), world); err != nil {
+			return true, err
+		}
+		return true, os.RemoveAll(fresh)
+	case strings.Contains(script, `mv "$O" /data/world`):
+		os.RemoveAll(fresh)
+		if err := os.Rename(world, fresh); err != nil && !os.IsNotExist(err) {
+			return true, err
+		}
+		if err := os.Rename(prev, world); err != nil {
+			return true, err
+		}
+		return true, os.RemoveAll(fresh)
+	case strings.Contains(script, "rm -rf /data/.msm-restore/welt-vorher"):
+		return true, os.RemoveAll(prev)
+	case strings.Contains(script, "rm -rf /data/.msm-restore/welt-neu"):
+		return true, os.RemoveAll(fresh)
+	}
+	return false, nil
 }
 
 func (d *Docker) ContainerStats(_ context.Context, id string) (collector.ContainerStats, error) {

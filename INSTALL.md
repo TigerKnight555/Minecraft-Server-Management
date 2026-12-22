@@ -97,6 +97,16 @@ erfolgreichem Integritäts-Check.
 „Zurücksetzen". Der Spieler muss offline sein; der jetzige Stand wird vorher
 als `.pre-restore-*` gesichert.
 
+**Ganze Welt zurücksetzen:** Tab „Backups" → beim gewünschten Datum „Welt
+zurücksetzen". MSM holt die Welt aus dem Backup und prüft sie, während der
+Server weiterläuft. Erst dann werden Spieler gewarnt (5 Minuten, wenn jemand
+online ist), der Server stoppt kurz und die Ordner werden getauscht. Startet
+Minecraft danach nicht, holt MSM die vorherige Welt von selbst zurück. Ersetzt
+wird nur der Ordner `world` samt Spielerständen, nicht Mods und Einstellungen.
+Die vorherige Welt bleibt in `<MC_DATA_PATH>/.msm-restore/welt-vorher`, bis du
+sie im Tab „Backups" zurückholst oder löschst. Die Platte braucht dafür so viel
+freien Platz, wie die Serverdaten groß sind, plus 5 GB.
+
 **Restore-Test:** Einmal im Monat holt MSM nach einem Backup den neuesten Stand
 vollständig in den Testordner `<MC_DATA_PATH>/.msm-restore/test`, prüft die Welt
 und löscht den Ordner wieder. Dafür braucht die Platte vorübergehend so viel

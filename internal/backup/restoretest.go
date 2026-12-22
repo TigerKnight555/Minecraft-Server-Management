@@ -99,7 +99,7 @@ func (r *Restore) TestNewest(ctx context.Context) (res TestResult, err error) {
 
 	snaps, err := r.Snapshots(ctx, true)
 	switch {
-	case errors.Is(err, errBusy) || errors.Is(err, errTesting):
+	case errors.Is(err, errBusy) || errors.Is(err, errTesting) || errors.Is(err, errRestoring):
 		return res, err
 	case err != nil:
 		return finish(StateFailed, "Das Backup-Archiv ist nicht lesbar: %v", err)

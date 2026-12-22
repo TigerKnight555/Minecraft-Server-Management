@@ -87,7 +87,11 @@ func (s *Server) attentionRunning(ctx context.Context, now time.Time, add addFun
 	if s.sched != nil {
 		if name := s.sched.Busy(); name != "" {
 			planned = true
-			add(levelBusy, "routine", "routines", "„"+name+"“ läuft gerade", "")
+			if s.world.Active() {
+				add(levelBusy, "world", "backups", "Die Welt wird zurückgesetzt", s.world.Status().Step)
+			} else {
+				add(levelBusy, "routine", "routines", "„"+name+"“ läuft gerade", "")
+			}
 		}
 		planned = planned || s.sched.ExpectedDown()
 	}
@@ -205,6 +209,15 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 			case last.State == backup.StateBlocked && s.settings != nil && s.settings.RestoreTest():
 				add(levelWarn, "restoretest.blocked", "backups", "Restore-Test nicht möglich", last.Message)
 			}
+		}
+	}
+	if s.world != nil && !s.world.Active() {
+		st := s.world.Status()
+		if st.Last != nil && !st.Last.OK && now.Sub(st.Last.Time) < 24*time.Hour {
+			add(levelWarn, "world.failed", "backups", "Welt zurücksetzen hat nicht geklappt", st.Last.Message)
+		}
+		if st.Rescue != nil && now.Sub(st.Rescue.Since) > 7*24*time.Hour {
+			add(levelInfo, "world.rescue", "backups", "Eine alte Welt belegt noch Speicherplatz", "Sie stammt von vor dem Zurücksetzen. Brauchst du sie nicht mehr, lösche sie im Tab „Backups“.")
 		}
 	}
 	if s.selfBackup != nil {

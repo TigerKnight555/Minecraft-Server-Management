@@ -120,6 +120,23 @@ func (s *Scheduler) Busy() string {
 	return ""
 }
 
+// Reserve claims the server for a task outside the scheduler (Welt
+// zurücksetzen): bis zum Freigeben laufen keine Server-Routine, kein
+// Minecraft-Update und kein „Anwenden + Neustart".
+func (s *Scheduler) Reserve(name string) (release func(), err error) {
+	if !s.active.CompareAndSwap(nil, &name) {
+		return nil, fmt.Errorf("gerade läuft „%s“ — bitte danach erneut versuchen", s.Busy())
+	}
+	if s.upgradeBusy != nil && s.upgradeBusy() {
+		s.active.Store(nil)
+		return nil, errors.New("gerade läuft ein Minecraft-Update — bitte danach erneut versuchen")
+	}
+	return func() { s.active.Store(nil) }, nil
+}
+
+// SetExpectedDown marks a downtime caused by such a task as intended.
+func (s *Scheduler) SetExpectedDown(down bool) { s.expectedDown.Store(down) }
+
 // TouchesServer reports whether a routine kind stops/restarts the server
 // (und damit exklusiv laufen muss). Reine RCON-Befehle laufen frei.
 func TouchesServer(kind string) bool { return kind != "rcon" }
