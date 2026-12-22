@@ -208,3 +208,21 @@ func TestUpgradeFailureFeedback(t *testing.T) {
 		t.Error("alte Rückmeldung gilt noch für den neuen Auftrag")
 	}
 }
+
+func TestSelfUpdateResultAndHelperVersion(t *testing.T) {
+	dir := t.TempDir()
+	s := NewSignaler(dir)
+	if s.SelfUpdateResult() != nil || s.CanRollBack() || s.SelfUpdateResult().Bad() || s.SelfUpdateResult().Running(time.Now()) {
+		t.Error("leeres Verzeichnis darf nichts melden")
+	}
+	os.WriteFile(filepath.Join(dir, "watcher.version"), []byte("2\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "selfupdate.result"),
+		[]byte("state=rolledback\nfrom=v1.0.0\nto=v2.0.0\ntime=1700000000\nmessage=Grund a=b.\n"), 0o644)
+	r := s.SelfUpdateResult()
+	if r == nil || !r.Bad() || r.From != "v1.0.0" || r.To != "v2.0.0" || r.Time.Unix() != 1700000000 || r.Message != "Grund a=b." {
+		t.Errorf("result = %+v", r)
+	}
+	if !s.CanRollBack() {
+		t.Error("Helfer-Version 2 kann zurück")
+	}
+}

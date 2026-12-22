@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -104,6 +105,74 @@ func (s *Signaler) RequestSelfUpdate(tag string) error {
 		return fmt.Errorf("signaldatei schreiben (%s): %w — Host-Watcher installiert?", path, err)
 	}
 	return nil
+}
+
+// SelfUpdateResult is what the host helper reports about the last update.
+type SelfUpdateResult struct {
+	State   string    `json:"state"` // running | ok | failed | rolledback | broken
+	From    string    `json:"from"`
+	To      string    `json:"to"`
+	Time    time.Time `json:"time"`
+	Message string    `json:"message"`
+}
+
+// Bad: das Update hat nicht geklappt.
+func (r *SelfUpdateResult) Bad() bool {
+	return r != nil && (r.State == "failed" || r.State == "rolledback" || r.State == "broken")
+}
+
+// Running: das Update läuft gerade. Nach einer Stunde ohne Rückmeldung gilt
+// es als hängengeblieben und sperrt nichts mehr.
+func (r *SelfUpdateResult) Running(now time.Time) bool {
+	return r != nil && r.State == "running" && now.Sub(r.Time) < time.Hour
+}
+
+// SelfUpdateResult reads selfupdate.result (nil = noch kein Update mit
+// Rückweg gelaufen).
+func (s *Signaler) SelfUpdateResult() *SelfUpdateResult {
+	if s.dir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(s.dir, "selfupdate.result"))
+	if err != nil {
+		return nil
+	}
+	var r SelfUpdateResult
+	for _, line := range strings.Split(string(data), "\n") {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch k {
+		case "state":
+			r.State = v
+		case "from":
+			r.From = v
+		case "to":
+			r.To = v
+		case "message":
+			r.Message = v
+		case "time":
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+				r.Time = time.Unix(n, 0)
+			}
+		}
+	}
+	if r.State == "" {
+		return nil
+	}
+	return &r
+}
+
+// CanRollBack reports whether the installed host helper takes back a broken
+// update (install.sh hinterlegt seine Version; ältere kennen das nicht).
+func (s *Signaler) CanRollBack() bool {
+	if s.dir == "" {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(s.dir, "watcher.version"))
+	if err != nil {
+		return false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	return err == nil && n >= 2
 }
 
 // DesiredStore is the persistence subset the reconciler needs

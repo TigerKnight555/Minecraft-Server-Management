@@ -420,6 +420,12 @@ func main() {
 	// neuesten Release-Tag; der Klick geht als Signaldatei an den Host-Helfer
 	updater := selfupdate.New(envOr("MSM_UPDATE_REPO", "TigerKnight555/Minecraft-Server-Management"),
 		os.Getenv("MSM_GITHUB_TOKEN"), version, hostctl.NewSignaler(signalDir))
+	if sq, ok := store.(*storage.SQLite); ok {
+		// neben der Datenbank: der Host-Helfer sucht die Kopie dort
+		dbCopy := filepath.Join(filepath.Dir(envOr("MSM_DB_PATH", "/data/msm.db")), "update-backup.db")
+		updater.Backup = func(ctx context.Context) error { return sq.CopyTo(ctx, dbCopy) }
+	}
+	go updater.Report(ctx, bus, kvGet, kvSet)
 	go updater.Run(ctx)
 	// Versionswechsel nur ins Log — Dashboard-Interna gehören nicht in den
 	// Spieler-Channel (Erfolg sieht der Admin an der Versionsanzeige im Tab)
