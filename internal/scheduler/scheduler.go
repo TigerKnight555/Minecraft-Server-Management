@@ -219,6 +219,16 @@ func ValidateCron(expr string) error {
 	return err
 }
 
+// NextRun returns when an expression fires next (false = ungültig oder nie).
+func NextRun(expr string, now time.Time) (time.Time, bool) {
+	sched, err := cron.ParseStandard(expr)
+	if err != nil {
+		return time.Time{}, false
+	}
+	next := sched.Next(now)
+	return next, !next.IsZero()
+}
+
 // RunNow executes one routine immediately (used by cron and the "jetzt
 // ausführen" button). Always records the outcome.
 func (s *Scheduler) RunNow(ctx context.Context, routineID int64) {

@@ -106,10 +106,20 @@ func (s *Server) handleListRoutines(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if routines == nil {
-		routines = []storage.Routine{}
+	// next = nächster Lauf; fehlt bei abgeschalteten Routinen
+	type routineView struct {
+		storage.Routine
+		Next *time.Time `json:"next,omitempty"`
 	}
-	writeJSON(w, http.StatusOK, routines)
+	out := make([]routineView, 0, len(routines))
+	for _, rt := range routines {
+		v := routineView{Routine: rt}
+		if next, ok := scheduler.NextRun(rt.Cron, time.Now()); ok && rt.Enabled {
+			v.Next = &next
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func validateRoutine(rt *storage.Routine) string {
@@ -119,7 +129,7 @@ func validateRoutine(rt *storage.Routine) string {
 		return "Name fehlt"
 	}
 	if err := scheduler.ValidateCron(rt.Cron); err != nil {
-		return "ungültiger Cron-Ausdruck: " + err.Error()
+		return "ungültiger Zeitplan: " + err.Error()
 	}
 	switch rt.Kind {
 	case "rcon":

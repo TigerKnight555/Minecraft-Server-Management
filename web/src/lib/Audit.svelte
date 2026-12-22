@@ -31,7 +31,7 @@
   {#if entries.length === 0}
     <div class="empty">Noch keine Einträge — jede Aktion (RCON, Start/Stopp, Routinen) landet hier.</div>
   {:else}
-    <table class="audit-table">
+    <table class="audit-table stack">
       <tbody>
         {#each entries as e (e.id)}
           <tr>

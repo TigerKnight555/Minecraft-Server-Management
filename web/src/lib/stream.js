@@ -286,6 +286,8 @@ export const startVersionUpgrade = (version) =>
 export const versionUpgradeStatus = () => apiFetch('/api/version-upgrade/status')
 
 // --- Einstellungen ---
+// true, solange der Einstellungen-Tab ungespeicherte Eingaben hat
+export const unsavedSettings = writable(false)
 export const getSettings = () => apiFetch('/api/settings')
 export const saveSettings = (s) => apiFetch('/api/settings', { method: 'PUT', body: JSON.stringify(s) })
 export const testDiscord = () => apiFetch('/api/settings/discord/test', { method: 'POST' })
