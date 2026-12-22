@@ -539,6 +539,30 @@ func main() {
 		}
 		go restoreTest.Run(ctx)
 	}
+	// Ganze Welt auf ein Backup zurücksetzen
+	var world *backup.World
+	if bd, ok := docker.(backup.Docker); ok && restore != nil {
+		world = &backup.World{
+			Restore: restore, Bus: bus, Log: log, Get: kvGet, Set: kvSet,
+			Reserve: sched.Reserve, SetDown: sched.SetExpectedDown,
+			MC: mcState, DataDir: mcDataDir,
+			Inspect: func(ctx context.Context) (collector.ContainerDetail, error) {
+				return bd.InspectContainer(ctx, upgrade.ResolveID(coll, mcName))
+			},
+			Start: func(ctx context.Context) error {
+				return controller.StartContainer(ctx, upgrade.ResolveID(coll, mcName))
+			},
+			Stop: func(ctx context.Context) error {
+				return controller.StopContainer(ctx, upgrade.ResolveID(coll, mcName))
+			},
+			Exec: func(ctx context.Context, cmd string) error {
+				_, err := rcon.Exec(ctx, cmd)
+				return err
+			},
+			WarnMinutes: 5, WarnStep: time.Minute, PollStep: 5 * time.Second, OnlineTimeout: 20 * time.Minute,
+		}
+		go world.Resume(ctx)
+	}
 	if in, ok := docker.(interface {
 		InspectContainer(context.Context, string) (collector.ContainerDetail, error)
 	}); ok {
@@ -664,6 +688,7 @@ func main() {
 			Watcher:     watcher,
 			Restore:     restore,
 			RestoreTest: restoreTest,
+			World:       world,
 			SelfBackup:  selfBackup,
 			MCDataDir:   mcDataDir,
 			MaintActive: func() bool {

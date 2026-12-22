@@ -27,7 +27,8 @@ type Restore struct {
 	Timeout  time.Duration
 	PollStep time.Duration
 
-	testing atomic.Bool // Restore-Test belegt den Container (dauert)
+	testing   atomic.Bool // Restore-Test belegt den Container (dauert)
+	restoring atomic.Bool // ganze Welt wird zurückgesetzt
 
 	job chan struct{} // ein Container, ein Skript: Jobs laufen nacheinander
 
@@ -96,6 +97,17 @@ chown "$(stat -c '%%u:%%g' "$D")" "$F"
 echo "wiederhergestellt: $F"
 `
 
+// occupied: ein langer Ablauf belegt den Container gerade.
+func (r *Restore) occupied() error {
+	if r.testing.Load() {
+		return errTesting
+	}
+	if r.restoring.Load() {
+		return errRestoring
+	}
+	return nil
+}
+
 func (r *Restore) resolve() (string, error) {
 	if r.containers != nil {
 		for _, c := range r.containers.Containers() {
@@ -124,8 +136,8 @@ func (r *Restore) RestorePlayer(ctx context.Context, uuid, snapshot string) (str
 	} else if !ValidSnapshot(snapshot) {
 		return "", fmt.Errorf("ungültige Backup-ID %q", snapshot)
 	}
-	if r.testing.Load() {
-		return "", errTesting
+	if err := r.occupied(); err != nil {
+		return "", err
 	}
 	_, dur, err := r.runJob(ctx, fmt.Sprintf(restoreScript, uuid, snapshot), "restore", r.PollStep, r.Timeout)
 	if err != nil {

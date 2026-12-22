@@ -5,7 +5,8 @@
   import {
     mc, listRoutines, recentRuns, runRoutine,
     listSnapshots, listRestorePlayers, playerVersions, restorePlayer,
-    restoreTestStatus, startRestoreTest, selfBackupStatus, getSettings, saveSettings,
+    restoreTestStatus, startRestoreTest, selfBackupStatus,
+    worldStatus, resetWorld, undoWorld, discardWorld, getSettings, saveSettings,
   } from './stream.js'
   import { describe, fmtNext } from './schedule.js'
 
@@ -41,6 +42,41 @@
     return 'Nächster Test: nach dem nächsten Backup.'
   })
 
+  // Ganze Welt zurücksetzen
+  let world = $state(null)
+  let worldBusy = $state(false)
+  let worldError = $state('')
+  let worldLocked = $derived(worldBusy || !!world?.active)
+
+  const loadWorld = () => worldStatus().then((s) => (world = s)).catch(() => {})
+
+  async function worldRun(question, run) {
+    if (!confirm(question)) return
+    worldBusy = true
+    worldError = ''
+    try {
+      world = await run()
+    } catch (err) {
+      worldError = err.message
+    } finally {
+      worldBusy = false
+    }
+  }
+
+  const reset = (s) => worldRun(`Ganze Welt auf den Stand vom ${fmt(s.time)} zurücksetzen?
+
+Alles, was danach gebaut oder gesammelt wurde, ist dann weg, auch Inventare und Positionen aller Spieler. Mods und Einstellungen bleiben, wie sie jetzt sind.
+
+MSM holt die Welt zuerst aus dem Backup und prüft sie. Erst dann stoppt der Server für kurze Zeit; sind Spieler online, werden sie 5 Minuten vorher gewarnt. Die jetzige Welt wird aufgehoben, du kannst das Zurücksetzen also rückgängig machen.`, () => resetWorld(s.id))
+
+  const undo = () => worldRun(`Zurücksetzen rückgängig machen?
+
+Die Welt von vorher kommt wieder. Alles, was seit dem Zurücksetzen gespielt wurde, geht dabei endgültig verloren. Der Server wird dafür kurz gestoppt.`, undoWorld)
+
+  const discard = () => worldRun(`Die Welt von vor dem Zurücksetzen endgültig löschen?
+
+Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rückgängig machen.`, discardWorld)
+
   const loadTest = () => restoreTestStatus().then((s) => (test = s)).catch(() => {})
 
   async function testNow() {
@@ -67,6 +103,7 @@
 
   async function loadStatus() {
     loadTest()
+    loadWorld()
     selfBackupStatus().then((s) => (self = s)).catch(() => {})
     try {
       const rs = (await listRoutines()).filter((r) => r.kind === 'backup')
@@ -96,7 +133,11 @@
     loadPlayers()
     loadSnapshots(false)
     const t = setInterval(loadStatus, 15000)
-    return () => clearInterval(t)
+    const t2 = setInterval(() => world?.active && loadWorld(), 3000)
+    return () => {
+      clearInterval(t)
+      clearInterval(t2)
+    }
   })
 
   async function choose() {
@@ -187,6 +228,27 @@
   {/if}
 </div>
 
+{#if world?.active || world?.rescue || world?.last}
+  <div class="panel wide">
+    <h2>Ganze Welt zurücksetzen</h2>
+    {#if world.active}
+      <p role="status">⏳ {world.step} …</p>
+      <p class="dim">Läuft auf dem Server weiter, auch wenn du diese Seite schließt.</p>
+    {:else}
+      {#if world.last}
+        <p class={world.last.ok ? 'ok-msg' : 'err-msg'} role="status">{world.last.ok ? '✔' : '✖'} {fmt(world.last.time)}: {world.last.message}</p>
+      {/if}
+      {#if world.rescue}
+        <p>Die Welt von vor dem Zurücksetzen ist noch da und belegt Speicherplatz.</p>
+        <div class="row">
+          <button class="btn" onclick={undo} disabled={worldLocked}>Rückgängig machen</button>
+          <button class="btn" onclick={discard} disabled={worldLocked}>{worldBusy ? 'Läuft …' : 'Alte Welt löschen'}</button>
+        </div>
+      {/if}
+    {/if}
+  </div>
+{/if}
+
 {#if test && settings}
   <div class="panel wide">
     <h2>Restore-Test</h2>
@@ -254,6 +316,12 @@
 
 <div class="panel wide">
   <h2>Vorhandene Backups{snaps?.length ? ` (${snaps.length})` : ''}</h2>
+  <p class="dim">
+    {world?.rescue
+      ? 'Zurücksetzen geht erst wieder, wenn du das letzte rückgängig gemacht oder die alte Welt gelöscht hast.'
+      : 'Mit „Welt zurücksetzen" bekommt der Server die ganze Welt samt aller Spielerstände aus diesem Backup.'}
+  </p>
+  {#if worldError}<p class="err-msg" role="alert">✖ {worldError}</p>{/if}
   {#if snapsError}<p class="err-msg" role="alert">✖ {snapsError}</p>{/if}
   {#if !snaps && snapsBusy}
     <p class="dim" role="status">Lese das Backup-Archiv …</p>
@@ -261,7 +329,7 @@
     <p class="empty">Noch kein Backup vorhanden.</p>
   {:else if snaps}
     <table class="tbl stack">
-      <thead><tr><th>Zeitpunkt</th><th>Umfang</th><th>Neu dazugekommen</th><th>Dauer</th></tr></thead>
+      <thead><tr><th>Zeitpunkt</th><th>Umfang</th><th>Neu dazugekommen</th><th>Dauer</th><th></th></tr></thead>
       <tbody>
         {#each shown as s (s.id)}
           <tr>
@@ -269,6 +337,7 @@
             <td data-label="Umfang">{fmtSize(s.size)}</td>
             <td data-label="Neu dazugekommen">{fmtSize(s.added)}</td>
             <td data-label="Dauer">{fmtDur(s.seconds)}</td>
+            <td><button class="btn" onclick={() => reset(s)} disabled={worldLocked || !!world?.rescue || !!restoring}>Welt zurücksetzen</button></td>
           </tr>
         {/each}
       </tbody>
