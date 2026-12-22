@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/dropbox"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/settings"
 )
 
@@ -154,5 +155,53 @@ func TestDropboxTestRoute(t *testing.T) {
 	New(Deps{Settings: store, Log: log}).Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/test", nil))
 	if rec.Code == 200 || rec.Code == 502 {
 		t.Errorf("ohne Client: %d", rec.Code)
+	}
+}
+
+func TestDropboxConnectRoute(t *testing.T) {
+	t.Setenv("MSM_DROPBOX_APP_SECRET", "env-secret-einer-anderen-app")
+	db := map[string]string{"settings.dropbox.key": "oldkey12", "settings.dropbox.secret": "oldsecret", "settings.dropbox.token": "oldtoken"}
+	store := settings.New(func(k string) string { return db[k] }, func(k, v string) { db[k] = v })
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	srv := New(Deps{Settings: store, Log: log, DropboxExchange: func(_ context.Context, key, verifier, code string) (dropbox.Linked, error) {
+		if code != "GOOD" || verifier != "V" {
+			return dropbox.Linked{}, &dropbox.LinkError{Step: "code", Msg: "Code ungültig"}
+		}
+		return dropbox.Linked{RefreshToken: "newtoken", Account: "Test Konto"}, nil
+	}})
+	post := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/"+path, strings.NewReader(body)))
+		return rec
+	}
+
+	if rec := post("start", `{"appKey":" newkey123 "}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "client_id=newkey123") || !strings.Contains(rec.Body.String(), "verifier") {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	if rec := post("start", `{"appKey":"kein key"}`); rec.Code != 502 || !strings.Contains(rec.Body.String(), `"step":"app"`) {
+		t.Fatalf("start falsch: %d %s", rec.Code, rec.Body)
+	}
+
+	// Fehler: Schritt im Body, alter Zugang bleibt
+	rec := post("connect", `{"appKey":"newkey123","verifier":"V","code":"OLD"}`)
+	if rec.Code != 502 || !strings.Contains(rec.Body.String(), `"step":"code"`) || store.DropboxConfig().RefreshToken != "oldtoken" {
+		t.Fatalf("fehler: %d %s", rec.Code, rec.Body)
+	}
+
+	// Erfolg: ohne Secret vollständig, auch wenn die .env noch eins hat
+	rec = post("connect", `{"appKey":"newkey123","verifier":"V","code":" GOOD "}`)
+	want := dropbox.Config{AppKey: "newkey123", RefreshToken: "newtoken", PKCE: true}
+	if cfg := store.DropboxConfig(); rec.Code != 200 || cfg != want || !cfg.Complete() {
+		t.Fatalf("erfolg: %d %+v", rec.Code, cfg)
+	}
+
+	// unverändertes Speichern lässt den Zugang in Ruhe, Handeingabe ersetzt ihn
+	putSettings(srv, `{"dropboxKey":"newkey123","dropboxSecret":"","dropboxToken":"newtoken"}`)
+	if store.DropboxConfig() != want {
+		t.Errorf("nach Speichern: %+v", store.DropboxConfig())
+	}
+	putSettings(srv, `{"dropboxKey":"newkey123","dropboxSecret":"hand","dropboxToken":"handtoken"}`)
+	if cfg := store.DropboxConfig(); cfg.PKCE || cfg.AppSecret != "hand" {
+		t.Errorf("nach Handeingabe: %+v", cfg)
 	}
 }

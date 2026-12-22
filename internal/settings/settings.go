@@ -21,6 +21,8 @@ const (
 	KeyDropboxKey     = "settings.dropbox.key"
 	KeyDropboxSecret  = "settings.dropbox.secret"
 	KeyDropboxToken   = "settings.dropbox.token"
+	// "1" = Token aus dem Verbindungs-Dialog (PKCE), gilt ohne App-Secret
+	KeyDropboxPKCE = "settings.dropbox.pkce"
 
 	KeyModrinthProject = "settings.modrinth.project"
 	KeyModrinthToken   = "settings.modrinth.token"
@@ -77,11 +79,24 @@ func (s *Store) DropboxConfig() dropbox.Config {
 		}
 		return os.Getenv(env)
 	}
-	return dropbox.Config{
+	cfg := dropbox.Config{
 		AppKey:       pick(KeyDropboxKey, "MSM_DROPBOX_APP_KEY"),
 		AppSecret:    pick(KeyDropboxSecret, "MSM_DROPBOX_APP_SECRET"),
 		RefreshToken: pick(KeyDropboxToken, "MSM_DROPBOX_REFRESH_TOKEN"),
 	}
+	if s.value(KeyDropboxPKCE) == "1" {
+		// ein Secret aus der .env kann zu einer anderen App gehören
+		cfg.AppSecret, cfg.PKCE = "", true
+	}
+	return cfg
+}
+
+// SetDropboxLink speichert das Ergebnis des Verbindungs-Dialogs.
+func (s *Store) SetDropboxLink(appKey, refreshToken string) {
+	s.Set(KeyDropboxKey, appKey)
+	s.Set(KeyDropboxSecret, "")
+	s.Set(KeyDropboxToken, refreshToken)
+	s.Set(KeyDropboxPKCE, "1")
 }
 
 // ModrinthConfig returns the effective Modrinth-Modpack settings (DB vor
