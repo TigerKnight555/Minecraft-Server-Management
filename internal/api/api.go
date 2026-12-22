@@ -44,6 +44,7 @@ type Server struct {
 	restore           *backup.Restore
 	restoreTest       *backup.Tester
 	selfBackup        *backup.Self
+	world             *backup.World
 	mcDataDir         string      // read-only mount of the MC data dir ("" = feature off)
 	maintActive       func() bool // Wartungsfenster gerade aktiv?
 	packs             *packpub.Publisher
@@ -83,6 +84,7 @@ type Deps struct {
 	Watcher           *mods.Watcher
 	Restore           *backup.Restore
 	RestoreTest       *backup.Tester // monatlicher Restore-Test (nil = aus)
+	World             *backup.World  // ganze Welt zurücksetzen (nil = aus)
 	SelfBackup        *backup.Self   // Sicherung der MSM-Daten (nil = aus)
 	MCDataDir         string         // read-only MC data dir for the player list
 	MaintActive       func() bool    // maintenance.Manager.Active
@@ -133,6 +135,7 @@ func New(d Deps) *Server {
 		restore:           d.Restore,
 		restoreTest:       d.RestoreTest,
 		selfBackup:        d.SelfBackup,
+		world:             d.World,
 		mcDataDir:         d.MCDataDir,
 		maintActive:       d.MaintActive,
 		packs:             d.Packs,
@@ -220,6 +223,12 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /api/backup/snapshots", s.handleListSnapshots)
 		mux.HandleFunc("GET /api/backup/versions", s.handlePlayerVersions)
 		mux.HandleFunc("POST /api/backup/restore-player", s.handleRestorePlayer)
+	}
+	if s.world != nil {
+		mux.HandleFunc("GET /api/backup/world", s.handleWorldStatus)
+		mux.HandleFunc("POST /api/backup/world", s.handleWorldReset)
+		mux.HandleFunc("POST /api/backup/world/undo", s.handleWorldUndo)
+		mux.HandleFunc("POST /api/backup/world/discard", s.handleWorldDiscard)
 	}
 	if s.selfBackup != nil {
 		mux.HandleFunc("GET /api/backup/self", s.handleSelfBackupStatus)

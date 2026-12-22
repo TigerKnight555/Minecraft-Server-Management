@@ -70,6 +70,11 @@ func (s *Server) handleContainerAction(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "unbekannter Container")
 		return
 	}
+	// ein Start mitten im Tausch ließe Minecraft in halbe Ordner schreiben
+	if name == s.mcContainer && s.world.Active() {
+		httpError(w, http.StatusConflict, "die Welt wird gerade zurückgesetzt — bitte warten, bis das fertig ist")
+		return
+	}
 
 	var err error
 	switch action {
