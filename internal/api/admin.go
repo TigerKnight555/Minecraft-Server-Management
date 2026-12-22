@@ -399,6 +399,21 @@ func (s *Server) handlePlayerVersions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, versions)
 }
 
+// handleRestoreTestStatus / handleRestoreTestStart: Restore-Test.
+func (s *Server) handleRestoreTestStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.restoreTest.Status())
+}
+
+func (s *Server) handleRestoreTestStart(w http.ResponseWriter, r *http.Request) {
+	// überlebt den Request: der Test dauert Minuten
+	if err := s.restoreTest.Start(context.WithoutCancel(r.Context())); err != nil {
+		httpError(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.audit(r.Context(), "backup.restoretest", "von Hand gestartet")
+	writeJSON(w, http.StatusAccepted, s.restoreTest.Status())
+}
+
 // playerName resolves a UUID via the usercache ("" = unbekannt).
 func (s *Server) playerName(uuid string) string {
 	players, err := backup.ListPlayers(s.mcDataDir)

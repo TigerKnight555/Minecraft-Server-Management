@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/dropbox"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modpack"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/notify"
 )
@@ -18,6 +19,7 @@ import (
 // Keys im app_state (Werte sind Geheimnisse — nie im Klartext ausliefern!)
 const (
 	KeyDiscordWebhook = "settings.discord.webhook"
+	KeyDiscordAdmin   = "settings.discord.admin" // nur admin.*-Meldungen
 	KeyDropboxKey     = "settings.dropbox.key"
 	KeyDropboxSecret  = "settings.dropbox.secret"
 	KeyDropboxToken   = "settings.dropbox.token"
@@ -31,6 +33,9 @@ const (
 	// KeyAutoPublish: "off" = Client-Paket nicht automatisch verschicken
 	// (nach Neustart / MC-Update); leer = an (Standard)
 	KeyAutoPublish = "settings.clientpack.autopublish"
+
+	// KeyRestoreTest: "off" = kein monatlicher Restore-Test; leer = an
+	KeyRestoreTest = "settings.backup.restoretest"
 )
 
 // Store liest/schreibt Einstellungen. get/set kommen aus SQLite (app_state);
@@ -60,7 +65,21 @@ func (s *Store) Set(key, value string) {
 
 // DiscordHooks returns the effective webhook list: DB-Wert (eine URL, alle
 // Events) gewinnt; sonst .env (MSM_DISCORD_WEBHOOKS-JSON vor Einzel-URL).
+// Der Admin-Webhook aus dem Dashboard kommt in jedem Fall dazu.
 func (s *Store) DiscordHooks() []notify.Webhook {
+	hooks := s.playerHooks()
+	if url := s.value(KeyDiscordAdmin); url != "" {
+		hooks = append(hooks, notify.Webhook{Name: "admin (dashboard)", URL: url, Admin: true})
+	}
+	return hooks
+}
+
+// AdminChannel reports whether admin-only messages have somewhere to go.
+func (s *Store) AdminChannel() bool {
+	return len(notify.Targets(s.DiscordHooks(), events.TypeAdminTest)) > 0
+}
+
+func (s *Store) playerHooks() []notify.Webhook {
 	if url := s.value(KeyDiscordWebhook); url != "" {
 		return []notify.Webhook{{Name: "dashboard", URL: url, Events: []string{"*"}}}
 	}
@@ -120,12 +139,19 @@ func (s *Store) ModrinthConfig() modpack.Config {
 func (s *Store) AutoPublish() bool { return s.value(KeyAutoPublish) != "off" }
 
 // SetAutoPublish stores the switch (an = Eintrag löschen → Standard).
-func (s *Store) SetAutoPublish(on bool) {
+func (s *Store) SetAutoPublish(on bool) { s.setSwitch(KeyAutoPublish, on) }
+
+// RestoreTest reports whether the monthly restore test is on (Standard an).
+func (s *Store) RestoreTest() bool { return s.value(KeyRestoreTest) != "off" }
+
+func (s *Store) SetRestoreTest(on bool) { s.setSwitch(KeyRestoreTest, on) }
+
+func (s *Store) setSwitch(key string, on bool) {
 	v := "off"
 	if on {
 		v = ""
 	}
-	s.Set(KeyAutoPublish, v)
+	s.Set(key, v)
 }
 
 // Masked liefert die UI-Ansicht: nie den Wert, nur gesetzt/Quelle/Endung.
@@ -158,6 +184,10 @@ type View struct {
 	ModrinthReady   bool   `json:"modrinthReady"`
 
 	AutoPublish bool `json:"autoPublish"`
+	RestoreTest bool `json:"restoreTest"`
+
+	DiscordAdminWebhook Masked `json:"discordAdminWebhook"`
+	AdminChannel        bool   `json:"adminChannel"` // auch über die .env-Liste
 }
 
 func (s *Store) View() View {
@@ -173,6 +203,10 @@ func (s *Store) View() View {
 		ModrinthReady:   s.ModrinthConfig().Complete(),
 
 		AutoPublish: s.AutoPublish(),
+		RestoreTest: s.RestoreTest(),
+
+		DiscordAdminWebhook: s.masked(KeyDiscordAdmin, ""),
+		AdminChannel:        s.AdminChannel(),
 	}
 }
 
@@ -187,10 +221,11 @@ func (s *Store) Values() map[string]string {
 	dbx := s.DropboxConfig()
 	mr := s.ModrinthConfig()
 	return map[string]string{
-		"discordWebhook": webhook,
-		"dropboxKey":     dbx.AppKey,
-		"dropboxSecret":  dbx.AppSecret,
-		"dropboxToken":   dbx.RefreshToken,
+		"discordWebhook":      webhook,
+		"discordAdminWebhook": s.value(KeyDiscordAdmin),
+		"dropboxKey":          dbx.AppKey,
+		"dropboxSecret":       dbx.AppSecret,
+		"dropboxToken":        dbx.RefreshToken,
 
 		"modrinthProject":      mr.Project,
 		"modrinthToken":        mr.Token,

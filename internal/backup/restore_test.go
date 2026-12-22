@@ -42,7 +42,7 @@ func TestRestoreWritesScriptAndSupervises(t *testing.T) {
 		`for C in "/restore-out$D/$U.dat" "/restore-out$O/$U.dat"; do`, // aktuelles Layout zuerst
 		".pre-restore-",
 		"set -eu",
-		`cp -p "$S" "$F"`, // Ownership erhalten (MC-Server muss lesen können)
+		`cp -p "$S" "$F"`,                      // Ownership erhalten (MC-Server muss lesen können)
 		`chown "$(stat -c '%u:%g' "$D")" "$F"`, // Gürtel + Hosenträger
 	} {
 		if !strings.Contains(string(script), want) {

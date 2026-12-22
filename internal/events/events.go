@@ -7,6 +7,7 @@
 package events
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -56,6 +57,11 @@ const (
 	TypeUpgradeOK     = "system.upgrade.ok"
 	TypeUpgradeFailed = "system.upgrade.failed"
 
+	// Nur für den Admin (siehe AdminOnly)
+	TypeRestoreTestOK     = "admin.restoretest.ok" // Entwarnung
+	TypeRestoreTestFailed = "admin.restoretest.failed"
+	TypeAdminTest         = "admin.test" // Testnachricht
+
 	// Wartungsfenster (Phase 4.6)
 	TypeMaintAnnounce = "maintenance.announce" // Fenster angekündigt
 	TypeMaintStart    = "maintenance.start"    // Fenster beginnt
@@ -77,6 +83,10 @@ type Event struct {
 	Fields   []Field   `json:"fields,omitempty"`
 	Time     time.Time `json:"time"`
 }
+
+// AdminOnly reports whether an event must never reach players. Zugestellt
+// wird es nur an Admin-Webhooks — auch ein "*"-Filter bekommt es nicht.
+func AdminOnly(eventType string) bool { return strings.HasPrefix(eventType, "admin.") }
 
 // Matches reports whether an event type passes a filter list. Filters:
 // "*" matches everything, "mods." (trailing dot) matches the whole prefix,

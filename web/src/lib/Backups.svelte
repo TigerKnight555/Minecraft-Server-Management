@@ -5,6 +5,7 @@
   import {
     mc, listRoutines, recentRuns, runRoutine,
     listSnapshots, listRestorePlayers, playerVersions, restorePlayer,
+    restoreTestStatus, startRestoreTest, getSettings, saveSettings,
   } from './stream.js'
   import { describe, fmtNext } from './schedule.js'
 
@@ -29,7 +30,42 @@
   let playerName = $derived(player?.name || uuid)
   let online = $derived(!!player?.name && !!$mc?.players?.includes(player.name))
 
+  // Restore-Test
+  let test = $state(null)
+  let settings = $state(null)
+  let testError = $state('')
+  let nextTest = $derived.by(() => {
+    if (!settings?.restoreTest) return 'Automatischer Test ist ausgeschaltet.'
+    if (test?.last && new Date(test.next) > new Date()) return `Nächster Test: nach dem ersten Backup ab ${new Date(test.next).toLocaleDateString('de-DE')}.`
+    return 'Nächster Test: nach dem nächsten Backup.'
+  })
+
+  const loadTest = () => restoreTestStatus().then((s) => (test = s)).catch(() => {})
+
+  async function testNow() {
+    if (!confirm('Restore-Test jetzt starten?\n\nMSM holt das neueste Backup in einen Testordner, prüft es und löscht den Ordner wieder. Deine Welt wird nicht verändert. Das kann einige Minuten dauern und den Server etwas ausbremsen.')) return
+    testError = ''
+    try {
+      test = await startRestoreTest()
+    } catch (err) {
+      testError = err.message
+    }
+  }
+
+  async function setTest(e) {
+    const box = e.currentTarget
+    testError = ''
+    try {
+      settings = (await saveSettings({ restoreTest: box.checked })).view
+    } catch (err) {
+      testError = err.message
+    } finally {
+      box.checked = settings.restoreTest
+    }
+  }
+
   async function loadStatus() {
+    loadTest()
     try {
       const rs = (await listRoutines()).filter((r) => r.kind === 'backup')
       routine = rs.find((r) => r.enabled) ?? rs[0] ?? null
@@ -53,6 +89,7 @@
   const loadPlayers = () => listRestorePlayers().then((p) => (players = p)).catch(() => (players = []))
 
   onMount(() => {
+    getSettings().then((s) => (settings = s.view)).catch(() => {})
     loadStatus()
     loadPlayers()
     loadSnapshots(false)
@@ -139,6 +176,34 @@
   {/if}
 </div>
 
+{#if test && settings}
+  <div class="panel wide">
+    <h2>Restore-Test</h2>
+    <p class="dim">Einmal im Monat holt MSM das neueste Backup vollständig in einen Testordner und prüft, ob die Welt brauchbar ist. Deine Welt wird nicht verändert.</p>
+    {#if test.running}
+      <p role="status">Test läuft … Das kann einige Minuten dauern. Solange lassen sich keine Spieler zurücksetzen.</p>
+    {:else if test.last}
+      <p class={test.last.state === 'ok' ? 'ok-msg' : test.last.state === 'blocked' ? 'warn-msg' : 'err-msg'}>
+        {test.last.state === 'ok' ? '✔ Bestanden' : test.last.state === 'blocked' ? '⚠ Nicht möglich' : '✖ Fehlgeschlagen'}: {fmt(test.last.time)}
+      </p>
+      <p>{test.last.message}</p>
+      {#if test.last.state === 'ok'}<p class="dim">Geprüft: Backup vom {fmt(test.last.backup)} · Dauer: {fmtDur(test.last.seconds)}</p>{/if}
+    {:else}
+      <p>Bisher noch nicht getestet.</p>
+    {/if}
+    {#if test.note && !test.running}<p class="warn-msg">{test.note}</p>{/if}
+    {#if testError}<p class="err-msg" role="alert">✖ {testError}</p>{/if}
+    <p class="dim">{nextTest}</p>
+    <label class="check"><input type="checkbox" checked={settings.restoreTest} onchange={setTest} /> Jeden Monat automatisch testen</label>
+    <button class="btn" onclick={testNow} disabled={test.running}>Jetzt testen</button>
+    <p class="dim">
+      {settings.adminChannel
+        ? 'Bei Problemen bekommt nur der Admin-Channel eine Meldung, die Spieler nicht.'
+        : 'Bei Problemen gibt es nur hier einen Hinweis. Für eine Discord-Meldung trage unter „Einstellungen" einen Admin-Webhook ein. An die Spieler geht nichts.'}
+    </p>
+  </div>
+{/if}
+
 <div class="panel wide">
   <h2>Spieler zurücksetzen</h2>
   <p class="dim">Holt Inventar, Position und Erfahrung eines Spielers aus einem früheren Backup. Die Welt bleibt unverändert.</p>
@@ -217,6 +282,7 @@
   .btn:hover { background: #3a4552; }
   .btn:disabled { opacity: 0.4; cursor: default; }
   select { max-width: 100%; margin: 0.4rem 0; }
+  .check { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; margin: 0.5rem 0; }
   .row { display: flex; gap: 0.5rem; margin: 0.7rem 0 0.4rem; }
   .tbl { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 0.5rem; }
   .tbl th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--panel-border); }

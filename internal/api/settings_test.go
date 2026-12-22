@@ -205,3 +205,26 @@ func TestDropboxConnectRoute(t *testing.T) {
 		t.Errorf("nach Handeingabe: %+v", cfg)
 	}
 }
+
+func TestAdminWebhookMustDiffer(t *testing.T) {
+	t.Setenv("MSM_DISCORD_WEBHOOK_URL", "")
+	t.Setenv("MSM_DISCORD_WEBHOOKS", "")
+	srv, _, cancel := testServer(t)
+	defer cancel()
+	db := map[string]string{}
+	srv.settings = settings.New(func(k string) string { return db[k] }, func(k, v string) { db[k] = v })
+	const player, admin = "https://discord.com/api/webhooks/1/x", "https://discord.com/api/webhooks/2/y"
+
+	if rec := putSettings(srv, `{"discordWebhook":"`+player+`","discordAdminWebhook":"https://discordapp.com/api/webhooks/1/x"}`); rec.Code != http.StatusBadRequest || len(db) != 0 {
+		t.Errorf("gleicher Webhook: %d, db %v", rec.Code, db)
+	}
+	if rec := putSettings(srv, `{"discordWebhook":"`+player+`","discordAdminWebhook":"`+admin+`","restoreTest":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("speichern: %d %s", rec.Code, rec.Body)
+	}
+	if v := srv.settings.View(); !v.AdminChannel || v.RestoreTest {
+		t.Errorf("view = %+v", v)
+	}
+	if rec := putSettings(srv, `{"discordWebhook":"`+admin+`"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("Spieler-Webhook auf Admin-Channel: %d", rec.Code)
+	}
+}

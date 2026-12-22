@@ -97,6 +97,13 @@ erfolgreichem Integritäts-Check.
 „Zurücksetzen". Der Spieler muss offline sein; der jetzige Stand wird vorher
 als `.pre-restore-*` gesichert.
 
+**Restore-Test:** Einmal im Monat holt MSM nach einem Backup den neuesten Stand
+vollständig in den Testordner `<MC_DATA_PATH>/.msm-restore/test`, prüft die Welt
+und löscht den Ordner wieder. Dafür braucht die Platte vorübergehend so viel
+freien Platz, wie die Serverdaten groß sind, plus Reserve; sonst startet der
+Test nicht. Bei Problemen meldet sich MSM nur beim Admin: Einstellungen →
+Discord → „Admin-Webhook-URL" (ein Channel, den Spieler nicht sehen).
+
 ## Nächtlicher Host-Reboot
 
 Routine vom Typ **„Host-Reboot"** (z. B. `30 3 * * *`). MSM warnt die Spieler,

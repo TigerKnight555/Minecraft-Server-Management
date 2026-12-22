@@ -12,6 +12,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/dropbox"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modpack"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/notify"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/settings"
 )
 
@@ -30,6 +31,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		DiscordWebhook *string `json:"discordWebhook"`
+		DiscordAdmin   *string `json:"discordAdminWebhook"`
 		DropboxKey     *string `json:"dropboxKey"`
 		DropboxSecret  *string `json:"dropboxSecret"`
 		DropboxToken   *string `json:"dropboxToken"`
@@ -39,6 +41,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		ModrinthStartVersion *string `json:"modrinthStartVersion"`
 
 		AutoPublish *bool `json:"autoPublish"`
+		RestoreTest *bool `json:"restoreTest"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid json")
@@ -70,6 +73,28 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			s.settings.Set(settings.KeyDiscordWebhook, v)
 			s.audit(r.Context(), "settings.discord", "webhook geändert (Wert nicht protokolliert)")
 		})
+	}
+	if v, ok := changed(req.DiscordAdmin, "discordAdminWebhook"); ok {
+		if v != "" && !validWebhook(v) {
+			httpError(w, http.StatusBadRequest, "Admin-Webhook-URL muss mit https://discord.com/api/webhooks/ beginnen")
+			return
+		}
+		writes = append(writes, func() {
+			s.settings.Set(settings.KeyDiscordAdmin, v)
+			s.audit(r.Context(), "settings.discord", "admin-webhook geändert (Wert nicht protokolliert)")
+		})
+	}
+	// derselbe Webhook für beide: Admin-Meldungen landeten bei den Spielern
+	player, admin := current["discordWebhook"], current["discordAdminWebhook"]
+	if v, ok := changed(req.DiscordWebhook, "discordWebhook"); ok {
+		player = v
+	}
+	if v, ok := changed(req.DiscordAdmin, "discordAdminWebhook"); ok {
+		admin = v
+	}
+	if (req.DiscordWebhook != nil || req.DiscordAdmin != nil) && admin != "" && notify.SameWebhook(player, admin) {
+		httpError(w, http.StatusBadRequest, "Der Admin-Webhook muss zu einem anderen Channel gehören als der für die Spieler")
+		return
 	}
 	if v, ok := changed(req.ModrinthStartVersion, "modrinthStartVersion"); ok {
 		if v != "" && !modpack.ValidVersion(v) {
@@ -106,6 +131,13 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		writes = append(writes, func() {
 			s.settings.SetAutoPublish(on)
 			s.audit(r.Context(), "settings.clientpack", fmt.Sprintf("autoversand=%v", on))
+		})
+	}
+	if req.RestoreTest != nil && *req.RestoreTest != s.settings.RestoreTest() {
+		on := *req.RestoreTest
+		writes = append(writes, func() {
+			s.settings.SetRestoreTest(on)
+			s.audit(r.Context(), "settings.backup", fmt.Sprintf("restore-test=%v", on))
 		})
 	}
 
@@ -255,7 +287,8 @@ func (s *Server) handleSelfUpdateApply(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleTestDiscord sends a test embed to the currently effective webhook.
+// handleTestDiscord sends a test embed to the currently effective webhook
+// (?target=admin: nur an den Admin-Channel).
 func (s *Server) handleTestDiscord(w http.ResponseWriter, r *http.Request) {
 	if len(s.settings.DiscordHooks()) == 0 {
 		httpError(w, http.StatusConflict, "kein Webhook konfiguriert")
@@ -267,6 +300,15 @@ func (s *Server) handleTestDiscord(w http.ResponseWriter, r *http.Request) {
 		Title:    "🔔 Testnachricht vom MSM-Dashboard",
 		Message:  "Wenn du das liest, funktioniert die Discord-Anbindung. Gesendet: " + time.Now().Format("15:04:05"),
 		Time:     time.Now(),
+	}
+	if r.URL.Query().Get("target") == "admin" {
+		if !s.settings.AdminChannel() {
+			httpError(w, http.StatusConflict, "kein Admin-Webhook konfiguriert")
+			return
+		}
+		ev.Type = events.TypeAdminTest
+		ev.Title = "🔔 Testnachricht für den Admin-Channel"
+		ev.Message = "Hier landen Meldungen, die nur den Admin angehen. Gesendet: " + time.Now().Format("15:04:05")
 	}
 	if s.discordTest == nil {
 		s.bus.Publish(ev)
