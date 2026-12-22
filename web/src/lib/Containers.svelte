@@ -8,7 +8,14 @@
   // reports "not allowlisted", so buttons show for all and errors surface.
   async function act(name, action) {
     const verb = { start: 'starten', stop: 'stoppen', restart: 'neustarten' }[action]
-    if (action !== 'start' && !confirm(`Container "${name}" wirklich ${verb}? Spieler werden getrennt.`)) return
+    const effect = name === 'mc-fabric'
+      ? '\nAlle Spieler werden getrennt.'
+      : name === 'msm'
+        ? action === 'stop'
+          ? '\nDas ist dieses Dashboard: Du kannst es danach nur noch direkt auf dem Server wieder starten.'
+          : '\nDas ist dieses Dashboard: Es ist kurz nicht erreichbar.'
+        : ''
+    if (action !== 'start' && !confirm(`Container „${name}“ wirklich ${verb}?${effect}`)) return
     busy = { ...busy, [name]: true }
     feedback = { ...feedback, [name]: '' }
     try {
@@ -30,7 +37,7 @@
 
 <div class="panel wide">
   <h2>Container</h2>
-  <table class="ct-table">
+  <table class="ct-table stack">
     <thead>
       <tr><th>Name</th><th>Image</th><th>Status</th><th>RAM</th><th>Aktionen</th></tr>
     </thead>

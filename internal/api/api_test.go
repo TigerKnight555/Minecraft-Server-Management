@@ -180,6 +180,9 @@ func TestRoutineCRUDAndAudit(t *testing.T) {
 	if len(routines) != 1 {
 		t.Fatalf("routines = %d, want 1", len(routines))
 	}
+	if routines[0]["name"] == nil || routines[0]["enabled"] == true && routines[0]["next"] == nil {
+		t.Errorf("Routine ohne Name oder nächsten Lauf: %v", routines[0])
+	}
 
 	// audit log recorded the create
 	rec = httptest.NewRecorder()

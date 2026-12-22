@@ -44,11 +44,24 @@
   let info = $state('')
 
   let updatable = $derived(entries.filter((e) => e.updateVersion && !e.pending && e.source !== 'basepack'))
+  // Liste: erst was Aufmerksamkeit braucht (vorgemerkt, Update), dann nach Name
+  let filter = $state('')
+  const title = (e) => e.name || e.filename
+  const rank = (e) => (e.pending || e.staged ? 0 : e.updateVersion && e.source !== 'basepack' ? 1 : e.disabled ? 3 : 2)
+  let shown = $derived.by(() => {
+    const q = filter.trim().toLowerCase()
+    return entries
+      .filter((e) => !q || `${e.name ?? ''} ${e.filename}`.toLowerCase().includes(q))
+      .sort((a, b) => rank(a) - rank(b) || title(a).localeCompare(title(b), 'de'))
+  })
   let stagedCount = $derived(entries.filter((e) => e.pending).length)
 
   async function load() {
+    const p = profile
     try {
-      entries = await listMods(profile)
+      const list = await listMods(p)
+      if (p !== profile) return // inzwischen umgeschaltet
+      entries = list
       const w = await versionWatch()
       watch = w?.checked ? w : null
       // Wahl im Dropdown behalten (load läuft auch bei Profilwechsel und
@@ -59,8 +72,16 @@
     }
   }
 
-  onMount(load)
   $effect(() => { profile; load() })
+
+  function switchProfile(p) {
+    if (p === profile) return
+    profile = p
+    entries = []
+    filter = ''
+    error = ''
+    info = ''
+  }
 
   async function run(fn, okMsg) {
     busy = true
@@ -80,9 +101,9 @@
   const doCheck = () => run(() => checkMods(profile).then((e) => (entries = e)),
     () => 'Update-Check abgeschlossen')
   const doStageAll = () => run(() => stageMods(profile, []),
-    (r) => `${r.staged} Update(s) heruntergeladen und verifiziert (Staging)`)
+    (r) => `${r.staged} Update(s) heruntergeladen, geprüft und vorgemerkt`)
   const doStageOne = (f) => run(() => stageMods(profile, [f]),
-    (r) => `${r.staged} Update gestaged`)
+    (r) => `${r.staged} Update vorgemerkt`)
   // Rollback leert den Update-Cache (Dateien haben sich geändert) — danach
   // gleich neu prüfen, sonst steht die Liste leer da.
   const doRollback = () => {
@@ -101,7 +122,7 @@
     const restart = profile === 'server'
     const msg = restart
       ? 'Vorgemerkte Änderungen einspielen? Der Server startet mit 5 Minuten Vorwarnung neu.'
-      : 'Gestagte Updates ins Client-Paket einsetzen?'
+      : 'Vorgemerkte Updates ins Client-Paket einsetzen?'
     if (!confirm(msg)) return
     run(() => applyMods(profile, restart),
       (r) => r.message ?? `${r.applied} Update(s) eingesetzt (Backup ${r.backup})`)
@@ -154,13 +175,13 @@
           <strong>{tgt(watch)} geprüft</strong> (aktuell {watch.currentVersion}{tgt(watch) !== watch.latestVersion ? `, neueste ${watch.latestVersion}` : ''}) —
           Loader {watch.loaderReady ? '✓' : '✗'}
           {#each watch.profiles as p (p.profile)}
-            · {p.profile}-Mods {p.ready}/{p.total}
+            {' · '}{p.profile === 'server' ? 'Server' : 'Client'}-Mods {p.ready}/{p.total}
           {/each}
-          {#if watch.requiredJava}· braucht Java {watch.requiredJava}{/if}
+          {#if watch.requiredJava}{' · '}braucht Java {watch.requiredJava}{/if}
         </div>
         {#if Object.keys(watch.stragglers ?? {}).length}
           <div class="stragglers">
-            Nachzügler: {Object.entries(watch.stragglers).map(([m, p]) => `${m} (${p})`).join(', ')}
+            Nachzügler: {Object.entries(watch.stragglers).map(([m, p]) => `${m} (${p === 'server' ? 'Server' : 'Client'})`).join(', ')}
           </div>
         {/if}
       {:else}
@@ -195,16 +216,15 @@
 
 <AddMod onchange={load} />
 
+<div class="profiles wide" role="group" aria-label="Mods anzeigen für">
+  <button class={profile === 'server' ? 'active' : ''} aria-pressed={profile === 'server'} disabled={busy} onclick={() => switchProfile('server')}>Server-Mods</button>
+  <button class={profile === 'client' ? 'active' : ''} aria-pressed={profile === 'client'} disabled={busy} onclick={() => switchProfile('client')}>Client-Paket (Spieler)</button>
+</div>
+
 {#if profile === 'client'}<BasePack bind:this={basePack} onchange={load} />{/if}
 
 <div class="panel wide">
-  <h2>
-    Mod-Profile
-    <select bind:value={profile} style="margin-left: 0.8rem">
-      <option value="server">Server</option>
-      <option value="client">Client-Paket</option>
-    </select>
-  </h2>
+  <h2>{profile === 'server' ? 'Server-Mods' : 'Client-Paket'}{entries.length ? ` (${entries.length})` : ''}</h2>
 
   {#if error}<div class="err-msg">{error}</div>{/if}
   {#if info}<div class="info-msg">{info}</div>{/if}
@@ -212,12 +232,12 @@
   <div class="mod-actions">
     <button class="btn" onclick={doCheck} disabled={busy}>Updates prüfen</button>
     <button class="btn" onclick={doStageAll} disabled={busy || updatable.length === 0}>
-      Alle stagen ({updatable.length})
+      Alle Updates vormerken ({updatable.length})
     </button>
     <button class="btn accent" onclick={doApply} disabled={busy || stagedCount === 0}>
       {profile === 'server' ? 'Anwenden + Neustart' : 'Anwenden'} ({stagedCount})
     </button>
-    <button class="btn danger" onclick={doRollback} disabled={busy}>Rollback</button>
+    <button class="btn danger" onclick={doRollback} disabled={busy}>Letzte Änderung zurücknehmen</button>
     {#if profile === 'client'}
       <button class="btn" onclick={() => doPublish('dropbox')} disabled={busy}>Client-Paket veröffentlichen (Dropbox)</button>
       {#if modpack?.ready}
@@ -242,15 +262,21 @@
   {#if entries.length === 0}
     <div class="empty">Keine Daten — „Updates prüfen" ausführen.</div>
   {:else}
-    <table class="mod-table">
+    {#if entries.length > 8}
+      <input class="filter" type="search" bind:value={filter} placeholder="Mod in der Liste suchen" aria-label="Mod in der Liste suchen" />
+    {/if}
+    {#if shown.length === 0}<div class="empty">Keine Mod passt zu „{filter}".</div>{/if}
+    <table class="mod-table stack">
       <thead>
-        <tr><th>Datei</th><th>Mod</th><th>Version</th><th>Update</th><th></th></tr>
+        <tr><th>Mod</th><th>Version</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
-        {#each entries as e (e.packKey ? 'bp:' + e.packKey + (e.disabled ? ':off' : '') : e.category + '/' + e.filename)}
+        {#each shown as e (e.packKey ? 'bp:' + e.packKey + (e.disabled ? ':off' : '') : e.category + '/' + e.filename)}
           <tr class={e.disabled || !e.managed ? 'unmanaged' : ''}>
-            <td class="mono">{e.filename}<span class="dim-sm"> {e.category !== 'mods' ? '· ' + e.category : ''}</span></td>
-            <td>{e.name || '—'}{#if e.source === 'basepack'} <span class="badge staged">Basis-Pack</span>{/if}</td>
+            <td>
+              <strong>{title(e)}</strong>{#if e.source === 'basepack'} <span class="badge staged">Basis-Pack</span>{/if}
+              <div class="file">{e.name ? e.filename : ''}{e.category !== 'mods' ? ' · ' + e.category : ''}</div>
+            </td>
             <td class="mono">{e.version || '?'}</td>
             <td>
               {#if e.disabled}
@@ -260,7 +286,7 @@
               {:else if e.pending === 'remove'}
                 <span class="badge remove">wird entfernt</span>
               {:else if e.staged}
-                <span class="badge staged">gestaged</span>
+                <span class="badge staged">Update vorgemerkt</span>
               {:else if e.updateVersion}
                 <span class="badge update">→ {e.updateVersion}</span>
               {:else if e.managed}
@@ -277,7 +303,7 @@
                 <button class="btn sm" onclick={() => doDiscard(e)} disabled={busy}>Verwerfen</button>
               {:else}
                 {#if e.updateVersion}
-                  <button class="btn sm" onclick={() => doStageOne(e.filename)} disabled={busy}>Stagen</button>
+                  <button class="btn sm" onclick={() => doStageOne(e.filename)} disabled={busy}>Update vormerken</button>
                 {/if}
                 <button class="btn sm danger" onclick={() => doRemove(e)} disabled={busy}>Entfernen</button>
               {/if}
@@ -290,6 +316,15 @@
 </div>
 
 <style>
+  .profiles { grid-column: 1 / -1; display: flex; gap: 0.4rem; border-bottom: 2px solid var(--panel-border); }
+  .profiles button {
+    background: none; border: none; border-bottom: 3px solid transparent; margin-bottom: -2px;
+    color: var(--text-dim); padding: 0.6rem 1rem; cursor: pointer; font-size: 1rem; font-weight: 600;
+  }
+  .profiles button:hover { color: var(--text); }
+  .profiles button.active { color: var(--text); border-bottom-color: var(--accent); }
+  .file { font-family: ui-monospace, monospace; font-size: 0.72rem; color: var(--text-dim); overflow-wrap: anywhere; }
+  .filter { width: min(22rem, 100%); margin-bottom: 0.6rem; }
   .watch-line { font-size: 0.95rem; margin-bottom: 0.3rem; }
   .ok-text { color: var(--accent); }
   .stragglers { font-size: 0.8rem; color: var(--warn); margin-bottom: 0.3rem; }
