@@ -42,6 +42,7 @@ type Server struct {
 	basepack          *basepack.Service // nil = Basis-Modpack-Feature aus
 	watcher           *mods.Watcher
 	restore           *backup.Restore
+	restoreTest       *backup.Tester
 	mcDataDir         string      // read-only mount of the MC data dir ("" = feature off)
 	maintActive       func() bool // Wartungsfenster gerade aktiv?
 	packs             *packpub.Publisher
@@ -78,11 +79,12 @@ type Deps struct {
 	Basepack          *basepack.Service
 	Watcher           *mods.Watcher
 	Restore           *backup.Restore
-	MCDataDir         string      // read-only MC data dir for the player list
-	MaintActive       func() bool // maintenance.Manager.Active
+	RestoreTest       *backup.Tester // monatlicher Restore-Test (nil = aus)
+	MCDataDir         string         // read-only MC data dir for the player list
+	MaintActive       func() bool    // maintenance.Manager.Active
 	Packs             *packpub.Publisher
 	Modpack           *modpack.Channel
-	DropboxCheck      func(ctx context.Context) (string, error) // dropbox.Client.Check
+	DropboxCheck      func(ctx context.Context) (string, error)                                     // dropbox.Client.Check
 	DropboxExchange   func(ctx context.Context, key, verifier, code string) (dropbox.Linked, error) // dropbox.Client.Exchange
 	Upgrader          *upgrade.Orchestrator
 	PublishPack       func(ctx context.Context, channels []string, force bool) error // Paket-Versand inkl. Zustands-Pflege
@@ -123,6 +125,7 @@ func New(d Deps) *Server {
 		basepack:          d.Basepack,
 		watcher:           d.Watcher,
 		restore:           d.Restore,
+		restoreTest:       d.RestoreTest,
 		mcDataDir:         d.MCDataDir,
 		maintActive:       d.MaintActive,
 		packs:             d.Packs,
@@ -207,6 +210,10 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /api/backup/snapshots", s.handleListSnapshots)
 		mux.HandleFunc("GET /api/backup/versions", s.handlePlayerVersions)
 		mux.HandleFunc("POST /api/backup/restore-player", s.handleRestorePlayer)
+	}
+	if s.restoreTest != nil {
+		mux.HandleFunc("GET /api/backup/test", s.handleRestoreTestStatus)
+		mux.HandleFunc("POST /api/backup/test", s.handleRestoreTestStart)
 	}
 	if s.mcDataDir != "" {
 		mux.HandleFunc("GET /api/backup/players", s.handleListPlayers)

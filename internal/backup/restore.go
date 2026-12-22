@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,6 +26,8 @@ type Restore struct {
 
 	Timeout  time.Duration
 	PollStep time.Duration
+
+	testing atomic.Bool // Restore-Test belegt den Container (dauert)
 
 	job chan struct{} // ein Container, ein Skript: Jobs laufen nacheinander
 
@@ -121,7 +124,10 @@ func (r *Restore) RestorePlayer(ctx context.Context, uuid, snapshot string) (str
 	} else if !ValidSnapshot(snapshot) {
 		return "", fmt.Errorf("ungültige Backup-ID %q", snapshot)
 	}
-	_, dur, err := r.runJob(ctx, fmt.Sprintf(restoreScript, uuid, snapshot), "restore", r.PollStep)
+	if r.testing.Load() {
+		return "", errTesting
+	}
+	_, dur, err := r.runJob(ctx, fmt.Sprintf(restoreScript, uuid, snapshot), "restore", r.PollStep, r.Timeout)
 	if err != nil {
 		return "", err
 	}
@@ -130,7 +136,7 @@ func (r *Restore) RestorePlayer(ctx context.Context, uuid, snapshot string) (str
 
 // runJob hands a script to the restore container, waits for it and returns
 // this run's log. what benennt den Job in Fehlermeldungen.
-func (r *Restore) runJob(ctx context.Context, script, what string, poll time.Duration) (string, time.Duration, error) {
+func (r *Restore) runJob(ctx context.Context, script, what string, poll, timeout time.Duration) (string, time.Duration, error) {
 	select {
 	case r.job <- struct{}{}:
 		defer func() { <-r.job }()
@@ -142,7 +148,7 @@ func (r *Restore) runJob(ctx context.Context, script, what string, poll time.Dur
 		return "", 0, err
 	}
 	if det, err := r.docker.InspectContainer(ctx, id); err == nil && det.Running {
-		return "", 0, fmt.Errorf("%s: läuft bereits (Container %s aktiv)", what, r.container)
+		return "", 0, fmt.Errorf("%s: %w (Container %s aktiv)", what, errBusy, r.container)
 	}
 	if err := os.WriteFile(filepath.Join(r.jobDir, "run.sh"), []byte(script), 0o644); err != nil {
 		return "", 0, fmt.Errorf("job-Skript schreiben (%s): %w", r.jobDir, err)
@@ -152,7 +158,7 @@ func (r *Restore) runJob(ctx context.Context, script, what string, poll time.Dur
 	if err := r.docker.StartContainer(ctx, id); err != nil {
 		return "", 0, fmt.Errorf("restore-container starten: %w", err)
 	}
-	det, err := superviseJob(ctx, r.docker, r.log, id, started, r.Timeout, poll)
+	det, err := superviseJob(ctx, r.docker, r.log, id, started, timeout, poll)
 	if err != nil {
 		return "", 0, fmt.Errorf("%s: %w", what, err)
 	}

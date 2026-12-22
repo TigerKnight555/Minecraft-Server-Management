@@ -231,6 +231,8 @@ export const versionWatchCheck = (version = '') =>
 export const restorePlayer = (uuid, snapshot) =>
   apiFetch('/api/backup/restore-player', { method: 'POST', body: JSON.stringify({ uuid, snapshot }) })
 export const listSnapshots = (refresh) => apiFetch('/api/backup/snapshots' + (refresh ? '?refresh=1' : ''))
+export const restoreTestStatus = () => apiFetch('/api/backup/test')
+export const startRestoreTest = () => apiFetch('/api/backup/test', { method: 'POST' })
 export const playerVersions = (uuid) => apiFetch(`/api/backup/versions?uuid=${encodeURIComponent(uuid)}`)
 export const listRestorePlayers = () => apiFetch('/api/backup/players')
 
@@ -292,7 +294,7 @@ export const versionUpgradeStatus = () => apiFetch('/api/version-upgrade/status'
 export const unsavedSettings = writable(false)
 export const getSettings = () => apiFetch('/api/settings')
 export const saveSettings = (s) => apiFetch('/api/settings', { method: 'PUT', body: JSON.stringify(s) })
-export const testDiscord = () => apiFetch('/api/settings/discord/test', { method: 'POST' })
+export const testDiscord = (target) => apiFetch('/api/settings/discord/test' + (target ? `?target=${target}` : ''), { method: 'POST' })
 
 // --- MSM-Selbst-Update ---
 export const selfUpdateStatus = (check) => apiFetch(`/api/system/update${check ? '?check=1' : ''}`)

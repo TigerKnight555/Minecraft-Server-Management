@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,44 @@ type Webhook struct {
 	Name   string   `json:"name"`
 	URL    string   `json:"url"`
 	Events []string `json:"events"`
+	// Admin: bekommt die admin.*-Ereignisse. Ohne Events-Filter bekommt
+	// der Webhook NUR diese.
+	Admin bool `json:"admin,omitempty"`
+}
+
+func (h Webhook) isAdmin() bool { return h.Admin || strings.EqualFold(h.Name, "admin") }
+
+// SameWebhook reports whether two URLs post into the same channel hook
+// (discord.com, discordapp.com, ptb… führen zum selben Ziel).
+func SameWebhook(a, b string) bool {
+	id := func(u string) string {
+		if i := strings.Index(u, "/api/"); i >= 0 {
+			u = u[i:]
+		}
+		u, _, _ = strings.Cut(u, "?")
+		return strings.TrimRight(u, "/")
+	}
+	return id(a) == id(b)
+}
+
+// Targets returns the webhooks an event goes to. admin.*-Ereignisse gehen
+// ausschließlich an Admin-Webhooks; gibt es keinen, geht nichts raus. Ein
+// Admin-Webhook, der zugleich als Spieler-Webhook eingetragen ist, zählt nicht.
+func Targets(hooks []Webhook, eventType string) []Webhook {
+	var out []Webhook
+	for _, h := range hooks {
+		if !events.AdminOnly(eventType) {
+			if events.Matches(h.Events, eventType) {
+				out = append(out, h)
+			}
+			continue
+		}
+		shared := slices.ContainsFunc(hooks, func(o Webhook) bool { return !o.isAdmin() && SameWebhook(o.URL, h.URL) })
+		if h.isAdmin() && !shared {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // ParseWebhooks builds the webhook list from the two supported env formats:
@@ -98,7 +137,7 @@ func NewDiscordStatic(hooks []Webhook, log *slog.Logger) *Discord {
 
 // muted reports whether this event should be swallowed right now.
 func (d *Discord) muted(ev events.Event) bool {
-	if d.Mute == nil || !d.Mute() {
+	if d.Mute == nil || !d.Mute() || events.AdminOnly(ev.Type) {
 		return false
 	}
 	// Fenster-/System-Meldungen (Ankündigung, Ende, wieder online) immer
@@ -123,10 +162,11 @@ func (d *Discord) Run(ctx context.Context, ch <-chan events.Event) {
 			if d.muted(ev) {
 				continue
 			}
-			for _, h := range d.hooks() {
-				if !events.Matches(h.Events, ev.Type) {
-					continue
-				}
+			targets := Targets(d.hooks(), ev.Type)
+			if len(targets) == 0 && events.AdminOnly(ev.Type) {
+				d.log.Warn("admin-meldung nicht verschickt: kein Admin-Webhook", "event", ev.Type, "title", ev.Title)
+			}
+			for _, h := range targets {
 				if err := d.send(ctx, h.URL, ev); err != nil {
 					d.log.Error("discord delivery failed, queued", "webhook", h.Name, "event", ev.Type, "err", err)
 					d.enqueue(queued{hook: h, ev: ev})
@@ -138,8 +178,10 @@ func (d *Discord) Run(ctx context.Context, ch <-chan events.Event) {
 
 func (d *Discord) enqueue(q queued) {
 	if len(d.queue) >= d.QueueMax {
+		if !events.AdminOnly(d.queue[0].ev.Type) {
+			d.dropped++
+		}
 		d.queue = d.queue[1:] // älteste opfern, Zusammenfassung zählt mit
-		d.dropped++
 	}
 	d.queue = append(d.queue, q)
 }
@@ -157,7 +199,9 @@ func (d *Discord) flushQueue(ctx context.Context) {
 			break
 		}
 		d.queue = d.queue[1:]
-		delivered++
+		if !events.AdminOnly(q.ev.Type) { // die Zusammenfassung lesen auch Spieler
+			delivered++
+		}
 	}
 	if delivered > 0 && len(d.queue) == 0 {
 		summary := fmt.Sprintf("%d aufgestaute Meldung(en) nachgeliefert.", delivered)
@@ -303,6 +347,12 @@ func clip(s string, n int) string {
 // erreichbarem Ziel (WSL-Test 2026-11-10).
 func (d *Discord) Test(ctx context.Context, ev events.Event) error {
 	hooks := d.hooks()
+	if events.AdminOnly(ev.Type) {
+		hooks = Targets(hooks, ev.Type)
+	} else {
+		// reine Admin-Webhooks haben ihren eigenen Test
+		hooks = slices.DeleteFunc(slices.Clone(hooks), func(h Webhook) bool { return h.Admin && len(h.Events) == 0 })
+	}
 	if len(hooks) == 0 {
 		return fmt.Errorf("kein Webhook konfiguriert")
 	}
