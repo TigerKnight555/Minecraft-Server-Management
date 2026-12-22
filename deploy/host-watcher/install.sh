@@ -4,7 +4,8 @@
 # sobald MSM die passende Signaldatei schreibt:
 #   reboot.request     -> systemctl reboot
 #   upgrade.request    -> MC_VERSION in .env setzen + compose up -d mc-fabric
-#   selfupdate.request -> git checkout <tag> + compose up -d --no-deps --build msm
+#   selfupdate.request -> git checkout <tag>, msm neu bauen, Start prüfen,
+#                         sonst zurück auf die vorherige Version
 # Pfade werden automatisch abgeleitet (kein Hardcoding) und in die Units
 # geschrieben. Idempotent — bei Updates einfach erneut ausführen.
 # Aufruf: sudo bash install.sh   (im Verzeichnis deploy/host-watcher)
@@ -19,7 +20,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$HERE/../.." && pwd)"
 OWNER="${SUDO_USER:-$(stat -c '%U' "$REPO_DIR")}"
 OWNER_HOME="$(eval echo "~$OWNER")"
-SIGNAL_DIR="${MSM_HOST_SIGNAL_PATH:-$OWNER_HOME/minecraft/msm-host}"
+# sudo reicht die Umgebung nicht durch: ein (absoluter) Pfad aus der .env gilt
+FROM_ENV="$(sed -n 's/^MSM_HOST_SIGNAL_PATH=//p' "$REPO_DIR/.env" 2>/dev/null | tail -n1 | tr -d "\r\"'")"
+case "$FROM_ENV" in /*) ;; *) FROM_ENV="" ;; esac
+SIGNAL_DIR="${MSM_HOST_SIGNAL_PATH:-${FROM_ENV:-$OWNER_HOME/minecraft/msm-host}}"
 
 echo "Repo:              $REPO_DIR"
 echo "Besitzer:          $OWNER"
@@ -68,6 +72,12 @@ systemctl enable --now msm-reboot.path msm-upgrade.path msm-selfupdate.path
 
 echo "[4/4] Status"
 systemctl is-active msm-reboot.path msm-upgrade.path msm-selfupdate.path
+
+# daran erkennt MSM, dass das Selbst-Update einen Rückweg hat
+# (erst löschen: nie durch einen Link in diesem Verzeichnis schreiben)
+rm -f "${SIGNAL_DIR:?}/watcher.version"
+echo 2 > "$SIGNAL_DIR/watcher.version"
+chmod 644 "$SIGNAL_DIR/watcher.version"
 
 echo
 echo "Fertig. In der .env muss stehen: MSM_HOST_SIGNAL_PATH=$SIGNAL_DIR"

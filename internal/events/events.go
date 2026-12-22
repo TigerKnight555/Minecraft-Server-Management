@@ -60,6 +60,7 @@ const (
 	// Nur für den Admin (siehe AdminOnly)
 	TypeRestoreTestOK     = "admin.restoretest.ok" // Entwarnung
 	TypeRestoreTestFailed = "admin.restoretest.failed"
+	TypeSelfUpdateFailed  = "admin.selfupdate.failed"
 	TypeAdminTest         = "admin.test" // Testnachricht
 
 	// Wartungsfenster (Phase 4.6)
