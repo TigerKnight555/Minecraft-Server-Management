@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte'
-  import { listRoutines, createRoutine, updateRoutine, deleteRoutine, runRoutine, recentRuns, restorePlayer, listRestorePlayers } from './stream.js'
+  import { listRoutines, createRoutine, updateRoutine, deleteRoutine, runRoutine, recentRuns } from './stream.js'
   import { DAYS, HOUR_STEPS, defaultSchedule, parseCron, toCron, describe, fmtNext } from './schedule.js'
   import Maintenance from './Maintenance.svelte'
 
@@ -134,49 +134,6 @@
   function fmtTime(t) {
     return new Date(t).toLocaleString('de-DE')
   }
-
-  // --- Einzeldatei-Restore (Phase 4.4) ---
-  let restoreUUID = $state('')
-  let restoreBusy = $state(false)
-  let restoreResult = $state('')
-  let restoreError = $state('')
-  let players = $state([])
-
-  async function loadPlayers() {
-    try {
-      players = await listRestorePlayers()
-    } catch {
-      players = [] // Endpoint aus (kein Daten-Mount) -> manuelles UUID-Feld
-    }
-  }
-  onMount(loadPlayers)
-
-  function playerLabel(p) {
-    const name = p.name || `(unbekannt) ${p.uuid}`
-    const seen = p.lastSaved ? new Date(p.lastSaved).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : ''
-    return seen ? `${name} — zuletzt ${seen}` : name
-  }
-
-  function playerName(uuid) {
-    return players.find((p) => p.uuid === uuid)?.name || uuid
-  }
-
-  async function doRestore(e) {
-    e.preventDefault()
-    if (!confirm(`Spielerdaten für ${playerName(restoreUUID)} aus dem letzten Backup wiederherstellen?\nDer Spieler muss offline sein!`)) return
-    restoreBusy = true
-    restoreResult = ''
-    restoreError = ''
-    try {
-      const res = await restorePlayer(restoreUUID.trim())
-      restoreResult = res.message
-      restoreUUID = ''
-    } catch (err) {
-      restoreError = err.message
-    } finally {
-      restoreBusy = false
-    }
-  }
 </script>
 
 <div class="panel wide">
@@ -280,30 +237,6 @@
 
   <Maintenance />
 
-  <h2 style="margin-top: 1.2rem">Spielerdaten wiederherstellen</h2>
-  <form class="routine-form" onsubmit={doRestore}>
-    {#if players.length > 0}
-      <label>Spieler
-        <select bind:value={restoreUUID} required style="min-width: min(18rem, 100%)">
-          <option value="" disabled selected>— Spieler wählen —</option>
-          {#each players as p (p.uuid)}
-            <option value={p.uuid}>{playerLabel(p)}</option>
-          {/each}
-        </select>
-      </label>
-    {:else}
-      <label>Spieler-UUID (mit Bindestrichen)
-        <input bind:value={restoreUUID} required placeholder="069a79f4-44e9-4726-a5be-fca90e38aaf5"
-          pattern="[0-9a-fA-F]{'{'}8{'}'}-[0-9a-fA-F]{'{'}4{'}'}-[0-9a-fA-F]{'{'}4{'}'}-[0-9a-fA-F]{'{'}4{'}'}-[0-9a-fA-F]{'{'}12{'}'}"
-          style="min-width: min(21rem, 100%)" />
-      </label>
-    {/if}
-    <button type="submit" disabled={restoreBusy || !restoreUUID}>{restoreBusy ? 'Läuft…' : 'Aus letztem Backup wiederherstellen'}</button>
-    <span class="dim">Spieler muss offline sein. Aktuelle Datei wird als .pre-restore-* gesichert.</span>
-  </form>
-  {#if restoreResult}<div class="ok-msg">{restoreResult}</div>{/if}
-  {#if restoreError}<div class="err-msg">{restoreError}</div>{/if}
-
   <h2 style="margin-top: 1.2rem">Letzte Ausführungen</h2>
   {#if runs.length === 0}
     <div class="empty">Noch keine Ausführungen</div>
@@ -371,7 +304,6 @@
   }
   .rt-actions button.danger:hover { background: var(--err); color: #0f1419; }
   .err-msg { color: var(--err); font-size: 0.85rem; margin-bottom: 0.6rem; }
-  .ok-msg { color: var(--accent); font-size: 0.85rem; margin-bottom: 0.6rem; }
   .conditions {
     display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center;
     width: 100%; padding-top: 0.2rem; border-top: 1px dashed var(--panel-border);

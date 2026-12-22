@@ -54,7 +54,10 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 	return collector.ContainerDetail{Running: false, ExitCode: 0}, nil
 }
 
-func (d *Docker) TailLogs(context.Context, string, int) (string, error) {
+func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
+	if id == "mc-restore" {
+		return fakeRestoreLog(), nil
+	}
 	return "processed 1234 files, 5.6 GiB in 0:42\nAdded to the repository: 120 MiB\nsnapshot ab12cd34 saved\n", nil
 }
 
@@ -356,6 +359,26 @@ func (s *Store) QuerySeries(_ context.Context, series string, from, to time.Time
 }
 
 func (s *Store) Close() error { return nil }
+
+// fakeRestoreLog answers the backup browser: 14 nächtliche Backups, der
+// Spielerstand ändert sich alle drei Tage.
+func fakeRestoreLog() string {
+	var b strings.Builder
+	b.WriteString("### msm-restore-job\n### dir /data/world/playerdata\n")
+	now := time.Now()
+	night := time.Date(now.Year(), now.Month(), now.Day(), 4, 0, 0, 0, time.Local)
+	for i := range 14 {
+		at := night.AddDate(0, 0, -i)
+		saved := night.AddDate(0, 0, -(i/3)*3).Add(-7 * time.Hour)
+		id := fmt.Sprintf("%064x", 0xab12cd00+i)
+		fmt.Fprintf(&b, `{"time":%q,"id":%q,"summary":{"backup_start":%q,"backup_end":%q,"total_files_processed":7626,"total_bytes_processed":%d,"data_added_packed":%d}},`+"\n",
+			at.Format(time.RFC3339), id, at.Format(time.RFC3339), at.Add(95*time.Second).Format(time.RFC3339), int64(6<<30)-int64(i)*(40<<20), int64(120+i*7)<<20)
+		fmt.Fprintf(&b, `{"matches":[{"path":"/data/world/playerdata/x.dat","mtime":%q,"size":%d}],"hits":1,"snapshot":%q},`+"\n",
+			saved.Format(time.RFC3339), 14200-(i/3)*900, id)
+	}
+	b.WriteString("### msm-job-ende\n")
+	return b.String()
+}
 
 // CreateFakeWorld builds a minimal MC data dir (playerdata + usercache) for
 // the restore dropdown in mock mode. Returns the data dir path.

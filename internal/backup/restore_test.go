@@ -22,7 +22,7 @@ func TestRestoreWritesScriptAndSupervises(t *testing.T) {
 	d := &fakeDocker{polls: 1, logs: "wiederhergestellt: /data/world/playerdata/069a79f4-44e9-4726-a5be-fca90e38aaf5.dat\n"}
 	r, dir := newRestoreRunner(t, d)
 
-	msg, err := r.RestorePlayer(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5")
+	msg, err := r.RestorePlayer(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRestoreRejectsInvalidUUID(t *testing.T) {
 		"", "kein-uuid", "069a79f444e94726a5befca90e38aaf5", // ohne Bindestriche
 		`x"; rm -rf / #`, "069a79f4-44e9-4726-a5be-fca90e38aaf5.dat",
 	} {
-		if _, err := r.RestorePlayer(context.Background(), bad); err == nil {
+		if _, err := r.RestorePlayer(context.Background(), bad, ""); err == nil {
 			t.Errorf("UUID %q akzeptiert, want Fehler", bad)
 		}
 	}
@@ -76,7 +76,7 @@ func TestRestoreRejectsInvalidUUID(t *testing.T) {
 func TestRestoreFileNotInSnapshotFails(t *testing.T) {
 	d := &fakeDocker{exitCode: 3, logs: "FEHLER: /data/world/playerdata/069a79f4-44e9-4726-a5be-fca90e38aaf5.dat ist im letzten Snapshot nicht enthalten\n"}
 	r, _ := newRestoreRunner(t, d)
-	_, err := r.RestorePlayer(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5")
+	_, err := r.RestorePlayer(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5", "")
 	if err == nil || !strings.Contains(err.Error(), "nicht enthalten") {
 		t.Fatalf("err = %v, want 'nicht enthalten'", err)
 	}
@@ -85,7 +85,7 @@ func TestRestoreFileNotInSnapshotFails(t *testing.T) {
 func TestRestoreRefusesDoubleRun(t *testing.T) {
 	d := &fakeDocker{running: true}
 	r, _ := newRestoreRunner(t, d)
-	_, err := r.RestorePlayer(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5")
+	_, err := r.RestorePlayer(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5", "")
 	if err == nil || !strings.Contains(err.Error(), "läuft bereits") {
 		t.Fatalf("err = %v, want Doppelstart-Schutz", err)
 	}
@@ -94,7 +94,7 @@ func TestRestoreRefusesDoubleRun(t *testing.T) {
 func TestRestoreErrorShowsOnlyCurrentRun(t *testing.T) {
 	d := &fakeDocker{exitCode: 3, logs: jobMarker + "\nFEHLER: alt.dat fehlt\n" + jobMarker + "\nFEHLER: Spielerdatei neu.dat fehlt\n"}
 	r, _ := newRestoreRunner(t, d)
-	_, err := r.RestorePlayer(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5")
+	_, err := r.RestorePlayer(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5", "")
 	if err == nil || strings.Contains(err.Error(), "alt.dat") || !strings.Contains(err.Error(), "neu.dat") {
 		t.Fatalf("err = %v, want nur Ausgabe des aktuellen Laufs", err)
 	}

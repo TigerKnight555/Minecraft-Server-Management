@@ -1,10 +1,12 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -366,11 +368,57 @@ func (s *Server) handleListPlayers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, players)
 }
 
-// handleRestorePlayer restores one player's data file from the newest
-// backup snapshot. Synchronous — the browser waits for the result.
+// handleListSnapshots lists all backups (?refresh=1 = nicht aus dem Merker).
+func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	list, err := s.restore.Snapshots(ctx, r.URL.Query().Get("refresh") == "1")
+	if err != nil {
+		s.log.Error("snapshot list failed", "err", err)
+		httpError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// handlePlayerVersions lists the states of one player across all backups.
+func (s *Server) handlePlayerVersions(w http.ResponseWriter, r *http.Request) {
+	uuid := r.URL.Query().Get("uuid")
+	if !backup.ValidUUID(uuid) {
+		httpError(w, http.StatusBadRequest, "ungültige Spieler-UUID")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	versions, err := s.restore.Versions(ctx, uuid)
+	if err != nil {
+		s.log.Error("player versions failed", "uuid", uuid, "err", err)
+		httpError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, versions)
+}
+
+// playerName resolves a UUID via the usercache ("" = unbekannt).
+func (s *Server) playerName(uuid string) string {
+	players, err := backup.ListPlayers(s.mcDataDir)
+	if err != nil {
+		return ""
+	}
+	for _, p := range players {
+		if strings.EqualFold(p.UUID, uuid) {
+			return p.Name
+		}
+	}
+	return ""
+}
+
+// handleRestorePlayer restores one player's data file from the chosen
+// backup (snapshot leer = neuestes). Synchronous — the browser waits.
 func (s *Server) handleRestorePlayer(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		UUID string `json:"uuid"`
+		UUID     string `json:"uuid"`
+		Snapshot string `json:"snapshot"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid json")
@@ -381,26 +429,41 @@ func (s *Server) handleRestorePlayer(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "ungültige Spieler-UUID (erwartet Format mit Bindestrichen, z. B. 069a79f4-44e9-4726-a5be-fca90e38aaf5)")
 		return
 	}
+	if req.Snapshot != "" && !backup.ValidSnapshot(req.Snapshot) {
+		httpError(w, http.StatusBadRequest, "ungültige Backup-ID")
+		return
+	}
+	name := s.playerName(req.UUID)
+	who := req.UUID
+	if name != "" {
+		who = name
+		// online überschriebe der Server die Datei beim nächsten Speichern
+		if slices.Contains(s.collector.Snapshot().MC.Players, name) {
+			httpError(w, http.StatusConflict, name+" ist gerade online — der Spieler muss zuerst den Server verlassen")
+			return
+		}
+	}
+	detail := "spieler=" + who + " uuid=" + req.UUID + " backup=" + cmp.Or(req.Snapshot, "latest")
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Minute)
 	defer cancel()
-	msg, err := s.restore.RestorePlayer(ctx, req.UUID)
+	msg, err := s.restore.RestorePlayer(ctx, req.UUID, req.Snapshot)
 	if err != nil {
-		s.audit(r.Context(), "backup.restore.failed", "uuid="+req.UUID+" err="+err.Error())
+		s.audit(r.Context(), "backup.restore.failed", detail+" err="+err.Error())
 		s.bus.Publish(events.Event{
 			Type: events.TypeRestoreFailed, Severity: events.SevError,
 			Title:   "⚠️ Spielerstand-Wiederherstellung fehlgeschlagen",
 			Message: "Info für den Admin — Details unten.",
-			Fields:  []events.Field{{Name: "UUID", Value: req.UUID}, {Name: "Details", Value: err.Error()}},
+			Fields:  []events.Field{{Name: "Spieler", Value: who}, {Name: "Details", Value: err.Error()}},
 		})
 		httpError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.audit(r.Context(), "backup.restore", "uuid="+req.UUID)
+	s.audit(r.Context(), "backup.restore", detail)
 	s.bus.Publish(events.Event{
 		Type: events.TypeRestoreOK, Severity: events.SevSuccess,
 		Title:   "♻️ Spielerstand wiederhergestellt",
 		Message: "Ein Spielerstand wurde aus dem Backup zurückgeholt.",
-		Fields:  []events.Field{{Name: "UUID", Value: req.UUID}, {Name: "Details", Value: msg}},
+		Fields:  []events.Field{{Name: "Spieler", Value: who}, {Name: "Details", Value: msg}},
 	})
 	writeJSON(w, http.StatusOK, map[string]string{"message": msg})
 }

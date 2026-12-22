@@ -228,8 +228,10 @@ export const versionWatchCheck = (version = '') =>
   apiFetch('/api/version-watch/check', { method: 'POST', body: JSON.stringify({ version }) })
 
 // --- backup/restore (Phase 4.4) ---
-export const restorePlayer = (uuid) =>
-  apiFetch('/api/backup/restore-player', { method: 'POST', body: JSON.stringify({ uuid }) })
+export const restorePlayer = (uuid, snapshot) =>
+  apiFetch('/api/backup/restore-player', { method: 'POST', body: JSON.stringify({ uuid, snapshot }) })
+export const listSnapshots = (refresh) => apiFetch('/api/backup/snapshots' + (refresh ? '?refresh=1' : ''))
+export const playerVersions = (uuid) => apiFetch(`/api/backup/versions?uuid=${encodeURIComponent(uuid)}`)
 export const listRestorePlayers = () => apiFetch('/api/backup/players')
 
 // --- Wartungsfenster (Phase 4.6) ---
