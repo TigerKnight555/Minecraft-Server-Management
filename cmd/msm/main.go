@@ -343,7 +343,8 @@ func main() {
 	}
 	// NewDown startet weiter unten — er braucht den Upgrade-Orchestrator,
 	// um während eines Versionssprungs zu schweigen.
-	go watchers.NewNet(func() collector.WANSample { return coll.Snapshot().WAN }, bus).Run(ctx)
+	netWatch := watchers.NewNet(func() collector.WANSample { return coll.Snapshot().WAN }, bus)
+	go netWatch.Run(ctx)
 	go watchers.NewResource(hostState, bus).Run(ctx)
 	if err := sched.Start(ctx); err != nil {
 		log.Error("scheduler start failed", "err", err)
@@ -669,6 +670,8 @@ func main() {
 			Bus:               bus,
 			Frontend:          frontend,
 			Perf:              perf,
+			NetDegraded:       netWatch.Degraded,
+			NASConfigured:     *mockMode || os.Getenv("MSM_NAS_PATH") != "",
 			Log:               log,
 		}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
