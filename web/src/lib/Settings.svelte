@@ -14,7 +14,7 @@
 
   // Jede Karte speichert nur ihre eigenen Felder
   const CARDS = {
-    discord: ['discordWebhook'],
+    discord: ['discordWebhook', 'discordAdminWebhook'],
     dropbox: ['dropboxKey', 'dropboxSecret', 'dropboxToken'],
     modrinth: ['modrinthProject', 'modrinthToken', 'modrinthStartVersion'],
   }
@@ -133,12 +133,20 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
     <div class="grid">
       <label>Webhook-URL <span class="dim">({status(view.discordWebhook)})</span>
         <input type="text" bind:value={fields.discordWebhook} placeholder="https://discord.com/api/webhooks/…" /></label>
+      <label>Admin-Webhook-URL <span class="dim">(optional — {view.discordAdminWebhook?.set ? 'eingerichtet' : view.adminChannel ? 'kommt aus der .env' : 'nicht gesetzt'})</span>
+        <input type="text" bind:value={fields.discordAdminWebhook} placeholder="https://discord.com/api/webhooks/…" /></label>
     </div>
+    <p class="dim">An den Admin-Webhook gehen Meldungen, die nur dich angehen, zurzeit der Restore-Test. Spieler bekommen sie nie. Nimm dafür einen Channel, den nur du siehst.</p>
     <p class="dim">So bekommst du sie: Discord-Channel → ⚙️ → Integrationen → Webhooks → „Neuer Webhook" → URL kopieren.</p>
     {@render saveRow('discord')}
-    {#if view.discordWebhook?.set}
-      <div class="row"><button class="btn" onclick={() => test('discord', testDiscord)} disabled={dirty.discord || busy === 'discord'}>Testnachricht senden</button></div>
-    {/if}
+    <div class="row">
+      {#if view.discordWebhook?.set}
+        <button class="btn" onclick={() => test('discord', () => testDiscord())} disabled={dirty.discord || busy === 'discord'}>Testnachricht senden</button>
+      {/if}
+      {#if view.adminChannel}
+        <button class="btn" onclick={() => test('discord', () => testDiscord('admin'))} disabled={dirty.discord || busy === 'discord'}>Admin-Testnachricht senden</button>
+      {/if}
+    </div>
     {@render result('discord')}
   </section>
 

@@ -505,6 +505,25 @@ func main() {
 	// sonst gibt es Entwarnungen mitten in einer Absturzschleife.
 	upgradeActive := func() bool { return upgrader != nil && upgrader.Active() }
 	plannedDown := func() bool { return sched.ExpectedDown() || upgradeActive() || (maint != nil && maint.Active()) }
+
+	// Monatlicher Restore-Test; Meldungen gehen nur an den Admin-Webhook
+	var restoreTest *backup.Tester
+	if restore != nil {
+		restoreTest = &backup.Tester{
+			Restore: restore, Bus: bus, Log: log, Get: kvGet, Set: kvSet,
+			Enabled: cfg.RestoreTest,
+			Busy: func() bool {
+				return sched.Busy() != "" || upgradeActive() || (maint != nil && maint.Active())
+			},
+			Players: func() int { return mcState().PlayersOnline },
+		}
+		if sq, ok := store.(*storage.SQLite); ok {
+			restoreTest.LastBackup = func(ctx context.Context) (time.Time, bool, error) {
+				return sq.LastOKRunForKind(ctx, "backup")
+			}
+		}
+		go restoreTest.Run(ctx)
+	}
 	if in, ok := docker.(interface {
 		InspectContainer(context.Context, string) (collector.ContainerDetail, error)
 	}); ok {
@@ -618,18 +637,19 @@ func main() {
 	srv := &http.Server{
 		Addr: *addr,
 		Handler: api.New(api.Deps{
-			Collector:  coll,
-			Docker:     docker,
-			Controller: controller,
-			RCON:       rcon,
-			Store:      store,
-			Admin:      admin,
-			Scheduler:  sched,
-			Auth:       authmgr,
-			ModManager: modmgr,
-			Watcher:    watcher,
-			Restore:    restore,
-			MCDataDir:  mcDataDir,
+			Collector:   coll,
+			Docker:      docker,
+			Controller:  controller,
+			RCON:        rcon,
+			Store:       store,
+			Admin:       admin,
+			Scheduler:   sched,
+			Auth:        authmgr,
+			ModManager:  modmgr,
+			Watcher:     watcher,
+			Restore:     restore,
+			RestoreTest: restoreTest,
+			MCDataDir:   mcDataDir,
 			MaintActive: func() bool {
 				return maint != nil && maint.Active()
 			},

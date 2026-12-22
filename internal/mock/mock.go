@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/backup"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/collector"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/storage"
 )
@@ -56,6 +57,16 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 
 func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
 	if id == "mc-restore" {
+		// Restore-Test: legt wie der echte Container den Testordner an
+		job := filepath.Join(os.TempDir(), "msm-mock")
+		if script, _ := os.ReadFile(filepath.Join(job, "run.sh")); strings.Contains(string(script), "--verify") {
+			time.Sleep(3 * time.Second)
+			if err := backup.WriteSampleWorld(filepath.Join(job, "test", "data", "world")); err != nil {
+				return "", err
+			}
+		} else if strings.Contains(string(script), "rm -rf /data/.msm-restore/test") {
+			os.RemoveAll(filepath.Join(job, "test"))
+		}
 		return fakeRestoreLog(), nil
 	}
 	return "processed 1234 files, 5.6 GiB in 0:42\nAdded to the repository: 120 MiB\nsnapshot ab12cd34 saved\n", nil
