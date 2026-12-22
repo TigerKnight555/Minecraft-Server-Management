@@ -93,9 +93,9 @@ dedupliziert: nach dem ersten Voll-Backup dauern Nächte nur Sekunden.
 Aufbewahrung: 7 täglich / 4 wöchentlich / 6 monatlich, Aufräumen nur nach
 erfolgreichem Integritäts-Check.
 
-**Einzeldatei-Restore:** Tab „Routinen" → „Spielerdaten wiederherstellen" →
-Spieler im Dropdown wählen → `playerdata/<uuid>.dat` kommt aus dem letzten
-Snapshot zurück (Original wird als `.pre-restore-*` gesichert, nie gelöscht).
+**Spieler zurücksetzen:** Tab „Backups" → Spieler wählen → Stand aussuchen →
+„Zurücksetzen". Der Spieler muss offline sein; der jetzige Stand wird vorher
+als `.pre-restore-*` gesichert.
 
 ## Nächtlicher Host-Reboot
 

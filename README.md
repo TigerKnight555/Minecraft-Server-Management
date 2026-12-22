@@ -55,7 +55,7 @@ Homeserver getestet.
 - **Backups:** restic aufs NAS, ausgeführt bei gestopptem Server (dadurch
   garantiert konsistent), dedupliziert und verschlüsselt; Aufräumen nur
   nach bestandenem Integritäts-Check; Wiederherstellung einzelner
-  Spielerstände über ein Dropdown
+  Spielerstände aus einem wählbaren Zeitpunkt
 - **Mod-Verwaltung:** Update-Prüfung gegen Modrinth per Datei-Hash, Staging
   mit Verifikation, Rollback; getrennte Profile für Server-Mods und das
   Client-Paket

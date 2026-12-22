@@ -142,7 +142,11 @@ func (c *Client) TailLogs(ctx context.Context, id string, tail int) (string, err
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/vnd.docker.multiplexed-stream") {
 		rd = &demuxReader{src: resp.Body}
 	}
-	data, err := io.ReadAll(io.LimitReader(rd, 64<<10))
+	// das ENDE zählt: bei zu viel Ausgabe die ältesten Zeilen verwerfen
+	data, err := io.ReadAll(io.LimitReader(rd, 4<<20))
+	if over := len(data) - 256<<10; over > 0 {
+		data = data[over:]
+	}
 	return string(data), err
 }
 
