@@ -11,6 +11,7 @@
   import Login from './lib/Login.svelte'
   import Containers from './lib/Containers.svelte'
   import Routines from './lib/Routines.svelte'
+  import Backups from './lib/Backups.svelte'
   import Audit from './lib/Audit.svelte'
   import Mods from './lib/Mods.svelte'
   import Settings from './lib/Settings.svelte'
@@ -145,6 +146,7 @@
       <button class={tab === 'perf' ? 'active' : ''} onclick={() => go('perf')}>Leistung</button>
       <button class={tab === 'mods' ? 'active' : ''} onclick={() => go('mods')}>Mods</button>
       <button class={tab === 'routines' ? 'active' : ''} onclick={() => go('routines')}>Routinen</button>
+      <button class={tab === 'backups' ? 'active' : ''} onclick={() => go('backups')}>Backups</button>
       <button class={tab === 'audit' ? 'active' : ''} onclick={() => go('audit')}>Audit</button>
       <button class={tab === 'settings' ? 'active' : ''} onclick={() => go('settings')}>Einstellungen</button>
     </nav>
@@ -160,6 +162,8 @@
     <Perf />
   {:else if tab === 'routines'}
     <div class="panels"><Routines /></div>
+  {:else if tab === 'backups'}
+    <div class="panels"><Backups /></div>
   {:else if tab === 'audit'}
     <div class="panels"><Audit /></div>
   {:else if tab === 'mods'}

@@ -204,6 +204,8 @@ func (s *Server) Handler() http.Handler {
 	}
 	// Phase 4.4
 	if s.restore != nil {
+		mux.HandleFunc("GET /api/backup/snapshots", s.handleListSnapshots)
+		mux.HandleFunc("GET /api/backup/versions", s.handlePlayerVersions)
 		mux.HandleFunc("POST /api/backup/restore-player", s.handleRestorePlayer)
 	}
 	if s.mcDataDir != "" {

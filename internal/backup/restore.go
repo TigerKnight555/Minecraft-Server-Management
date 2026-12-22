@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,12 @@ type Restore struct {
 
 	Timeout  time.Duration
 	PollStep time.Duration
+
+	job chan struct{} // ein Container, ein Skript: Jobs laufen nacheinander
+
+	cacheMu  sync.Mutex
+	cached   []Snapshot
+	cachedAt time.Time
 }
 
 func NewRestore(docker Docker, containers resolver, container, jobDir string, log *slog.Logger) *Restore {
@@ -32,6 +39,7 @@ func NewRestore(docker Docker, containers resolver, container, jobDir string, lo
 		jobDir: jobDir, log: log,
 		Timeout:  15 * time.Minute,
 		PollStep: 3 * time.Second,
+		job:      make(chan struct{}, 1),
 	}
 }
 
@@ -42,7 +50,8 @@ func ValidUUID(s string) bool { return uuidRe.MatchString(strings.TrimSpace(s)) 
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// restoreScript: restores one player file from the newest snapshot.
+// restoreScript: restores one player file from one snapshot
+// (zweiter Platzhalter: ID oder "latest").
 // Beibehaltevariante des alten Skripts: die aktuelle Datei wird vor dem
 // Überschreiben gesichert (.pre-restore-<ts>), nie gelöscht.
 //
@@ -62,13 +71,13 @@ F="$D/$U.dat"
 # (WSL-Test 2026-11-10)
 rm -rf /restore-out
 mkdir -p /restore-out
-restic restore latest --target /restore-out --include "/data/world/players/data/$U.dat" --include "/data/world/playerdata/$U.dat"
+restic restore %s --target /restore-out --include "/data/world/players/data/$U.dat" --include "/data/world/playerdata/$U.dat"
 S=""
 for C in "/restore-out$D/$U.dat" "/restore-out$O/$U.dat"; do
   if [ -f "$C" ]; then S="$C"; break; fi
 done
 if [ -z "$S" ]; then
-  echo "FEHLER: Spielerdatei $U.dat ist im letzten Snapshot nicht enthalten"
+  echo "FEHLER: Spielerdatei $U.dat ist in diesem Backup nicht enthalten"
   exit 3
 fi
 if [ -f "$F" ]; then
@@ -98,43 +107,66 @@ func (r *Restore) resolve() (string, error) {
 	return "", fmt.Errorf("kein Restore-Container konfiguriert")
 }
 
-// RestorePlayer restores <uuid>.dat (players/data oder playerdata) from the latest snapshot.
-// Der Spieler muss offline sein — sonst überschreibt der Server die Datei
-// beim nächsten Speichern wieder (Verantwortung des Aufrufers/UI-Hinweis).
-func (r *Restore) RestorePlayer(ctx context.Context, uuid string) (string, error) {
+// RestorePlayer restores <uuid>.dat (players/data oder playerdata) from the
+// given snapshot ("" = neuester). Der Spieler muss offline sein — sonst
+// überschreibt der Server die Datei beim nächsten Speichern wieder (prüft
+// der Aufrufer).
+func (r *Restore) RestorePlayer(ctx context.Context, uuid, snapshot string) (string, error) {
 	uuid = strings.TrimSpace(uuid)
 	if !uuidRe.MatchString(uuid) {
 		return "", fmt.Errorf("ungültige Spieler-UUID %q (erwartet Format mit Bindestrichen, z. B. 069a79f4-44e9-4726-a5be-fca90e38aaf5)", uuid)
 	}
-	id, err := r.resolve()
+	if snapshot == "" {
+		snapshot = "latest"
+	} else if !ValidSnapshot(snapshot) {
+		return "", fmt.Errorf("ungültige Backup-ID %q", snapshot)
+	}
+	_, dur, err := r.runJob(ctx, fmt.Sprintf(restoreScript, uuid, snapshot), "restore", r.PollStep)
 	if err != nil {
 		return "", err
 	}
-	if det, err := r.docker.InspectContainer(ctx, id); err == nil && det.Running {
-		return "", fmt.Errorf("restore läuft bereits (Container %s aktiv)", r.container)
-	}
+	return fmt.Sprintf("Spielerdaten %s in %s wiederhergestellt (Original als .pre-restore-* gesichert)", uuid, dur), nil
+}
 
-	script := fmt.Sprintf(restoreScript, uuid)
+// runJob hands a script to the restore container, waits for it and returns
+// this run's log. what benennt den Job in Fehlermeldungen.
+func (r *Restore) runJob(ctx context.Context, script, what string, poll time.Duration) (string, time.Duration, error) {
+	select {
+	case r.job <- struct{}{}:
+		defer func() { <-r.job }()
+	case <-ctx.Done():
+		return "", 0, ctx.Err()
+	}
+	id, err := r.resolve()
+	if err != nil {
+		return "", 0, err
+	}
+	if det, err := r.docker.InspectContainer(ctx, id); err == nil && det.Running {
+		return "", 0, fmt.Errorf("%s: läuft bereits (Container %s aktiv)", what, r.container)
+	}
 	if err := os.WriteFile(filepath.Join(r.jobDir, "run.sh"), []byte(script), 0o644); err != nil {
-		return "", fmt.Errorf("job-Skript schreiben (%s): %w", r.jobDir, err)
+		return "", 0, fmt.Errorf("job-Skript schreiben (%s): %w", r.jobDir, err)
 	}
 
 	started := time.Now()
 	if err := r.docker.StartContainer(ctx, id); err != nil {
-		return "", fmt.Errorf("restore-container starten: %w", err)
+		return "", 0, fmt.Errorf("restore-container starten: %w", err)
 	}
-	det, err := superviseJob(ctx, r.docker, r.log, id, started, r.Timeout, r.PollStep)
+	det, err := superviseJob(ctx, r.docker, r.log, id, started, r.Timeout, poll)
 	if err != nil {
-		return "", fmt.Errorf("restore %w", err)
+		return "", 0, fmt.Errorf("%s: %w", what, err)
 	}
 	dur := det.FinishedAt.Sub(started).Round(time.Second)
-	logs, _ := r.docker.TailLogs(ctx, id, 40)
+	logs, err := r.docker.TailLogs(ctx, id, 400)
+	if err != nil {
+		r.log.Warn("restore log unreadable", "err", err)
+	}
 	logs = currentJob(logs)
 	if det.ExitCode != 0 {
-		return "", fmt.Errorf("restore fehlgeschlagen (exit %d nach %s): %s",
-			det.ExitCode, dur, tailSummary(logs, 400))
+		return "", dur, fmt.Errorf("%s fehlgeschlagen (exit %d nach %s): %s",
+			what, det.ExitCode, dur, tailSummary(logs, 400))
 	}
-	return fmt.Sprintf("Spielerdaten %s in %s wiederhergestellt (Original als .pre-restore-* gesichert)", uuid, dur), nil
+	return logs, dur, nil
 }
 
 // jobMarker leitet jeden Restore-Lauf im Container-Log ein. Der Container
