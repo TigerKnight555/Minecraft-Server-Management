@@ -167,7 +167,7 @@ async function apiFetch(path, opts = {}) {
     throw new Error('nicht angemeldet')
   }
   const data = await resp.json().catch(() => ({}))
-  if (!resp.ok) throw Object.assign(new Error(data.error ?? resp.statusText), { status: resp.status })
+  if (!resp.ok) throw Object.assign(new Error(data.error ?? resp.statusText), { status: resp.status, data })
   return data
 }
 
@@ -244,6 +244,8 @@ export const publishClientPack = (channel) =>
 export const modpackStatus = () => apiFetch('/api/modpack')
 export const testModrinth = () => apiFetch('/api/settings/modrinth/test', { method: 'POST' })
 export const testDropbox = () => apiFetch('/api/settings/dropbox/test', { method: 'POST' })
+export const connectDropbox = (appKey, appSecret, code) =>
+  apiFetch('/api/settings/dropbox/connect', { method: 'POST', body: JSON.stringify({ appKey, appSecret, code }) })
 
 // --- Mods hinzufügen/entfernen ---
 export const searchMods = (q) => apiFetch(`/api/mods/search?q=${encodeURIComponent(q)}`)

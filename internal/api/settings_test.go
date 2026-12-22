@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/dropbox"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/settings"
 )
 
@@ -154,5 +155,48 @@ func TestDropboxTestRoute(t *testing.T) {
 	New(Deps{Settings: store, Log: log}).Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/test", nil))
 	if rec.Code == 200 || rec.Code == 502 {
 		t.Errorf("ohne Client: %d", rec.Code)
+	}
+}
+
+func TestDropboxConnectRoute(t *testing.T) {
+	db := map[string]string{"settings.dropbox.key": "oldkey", "settings.dropbox.secret": "oldsecret", "settings.dropbox.token": "oldtoken"}
+	store := settings.New(func(k string) string { return db[k] }, func(k, v string) { db[k] = v })
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	var gotKey, gotSecret string
+	srv := New(Deps{Settings: store, Log: log, DropboxExchange: func(_ context.Context, key, secret, code string) (dropbox.Linked, error) {
+		gotKey, gotSecret = key, secret
+		if code != "GOOD" {
+			return dropbox.Linked{}, &dropbox.LinkError{Step: "code", Msg: "Code abgelaufen"}
+		}
+		return dropbox.Linked{RefreshToken: "newtoken", Account: "Simon S"}, nil
+	}})
+	post := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/dropbox/connect", strings.NewReader(body)))
+		return rec
+	}
+
+	// Fehler: Schritt im Body, nichts gespeichert
+	rec := post(`{"appKey":"newkey","appSecret":"newsecret","code":"OLD"}`)
+	if rec.Code != 502 || !strings.Contains(rec.Body.String(), `"step":"code"`) {
+		t.Fatalf("fehler: %d %s", rec.Code, rec.Body)
+	}
+	if db["settings.dropbox.key"] != "oldkey" || db["settings.dropbox.token"] != "oldtoken" {
+		t.Fatalf("bei Fehler gespeichert: %v", db)
+	}
+
+	// leere Key/Secret: gespeicherte nehmen
+	rec = post(`{"code":"GOOD"}`)
+	if rec.Code != 200 || gotKey != "oldkey" || gotSecret != "oldsecret" || db["settings.dropbox.token"] != "newtoken" {
+		t.Fatalf("fallback: %d key=%q secret=%q db=%v", rec.Code, gotKey, gotSecret, db)
+	}
+
+	// neue Key/Secret: alle drei gespeichert, Token nicht in der Antwort-Meldung
+	rec = post(`{"appKey":" newkey ","appSecret":"newsecret","code":"GOOD"}`)
+	if rec.Code != 200 || db["settings.dropbox.key"] != "newkey" || db["settings.dropbox.secret"] != "newsecret" {
+		t.Fatalf("neu: %d db=%v", rec.Code, db)
+	}
+	if !strings.Contains(rec.Body.String(), "Simon S") {
+		t.Errorf("antwort ohne Konto: %s", rec.Body)
 	}
 }

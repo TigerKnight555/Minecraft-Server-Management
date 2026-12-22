@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte'
+  import DropboxConnect from './DropboxConnect.svelte'
   import { getSettings, saveSettings, testDiscord, testModrinth, testDropbox, selfUpdateStatus, selfUpdateApply } from './stream.js'
 
   let view = $state(null)
@@ -52,6 +53,16 @@
       info = res.message
     } catch (err) {
       error = err.message
+    }
+  }
+
+  // Verbindungs-Dialog; bei Erfolg liefert er den neuen Einstellungs-Stand
+  let dbxDialog = $state(false)
+  function dbxClosed(res) {
+    dbxDialog = false
+    if (res?.view) {
+      apply(res)
+      dbxResult = { ok: true, msg: res.message }
     }
   }
 
@@ -151,7 +162,14 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
     </p>
 
     <h3>Dropbox (Client-Paket-Verteilung)</h3>
-    <p class="dim">Status: <strong>{view.dropboxReady ? '✔ einsatzbereit' : 'unvollständig — Anleitung unten'}</strong></p>
+    <p class="dim">Status: <strong>{view.dropboxReady ? '✔ einsatzbereit' : 'nicht verbunden'}</strong></p>
+    <div class="row">
+      <button class="btn accent" onclick={() => (dbxDialog = true)}>{view.dropboxReady ? 'Neu mit Dropbox verbinden …' : 'Mit Dropbox verbinden …'}</button>
+      <span class="dim">führt Schritt für Schritt durch die Verknüpfung</span>
+    </div>
+    {#if dbxDialog}
+      <DropboxConnect appKey={fields.dropboxKey} appSecret={fields.dropboxSecret} onclose={dbxClosed} />
+    {/if}
     <div class="grid">
       <label>App-Key <span class="dim">({status(view.dropboxKey)})</span>
         <input type="text" bind:value={fields.dropboxKey} /></label>
@@ -206,7 +224,7 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
     {/if}
 
     <details class="howto">
-      <summary>📖 Anleitung: Dropbox-Zugangsdaten beschaffen (einmalig, ~5 Minuten)</summary>
+      <summary>📖 Manuell ohne Dialog (für Fortgeschrittene): Dropbox-Zugangsdaten per curl beschaffen</summary>
       <ol>
         <li><a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noreferrer">dropbox.com/developers/apps</a> öffnen (mit deinem Dropbox-Konto anmelden) → <strong>„Create app"</strong></li>
         <li>Auswahl: <strong>„Scoped access"</strong> → <strong>„App folder"</strong> (die App sieht nur ihren eigenen Ordner — die Pakete landen in <code>Apps/&lt;App-Name&gt;/MSM/</code>) → Name vergeben (muss Dropbox-weit eindeutig sein, z. B. <code>msm-meinserver</code>) → „Create app"</li>

@@ -147,6 +147,74 @@ func (e *tokenError) Error() string { return e.msg }
 // RequiredScopes sind die Rechte, die Upload und Freigabe-Link brauchen.
 var RequiredScopes = []string{"files.content.write", "files.content.read", "sharing.write", "sharing.read"}
 
+// LinkError ist ein eingeordneter Verbindungsfehler; Step sagt dem
+// Verbindungs-Dialog, wohin er zurückspringt: "app" (App-Key/Secret oder
+// Rechte), "code" (Code abgelaufen/benutzt), "network" (nochmal versuchen).
+type LinkError struct {
+	Step string
+	Msg  string
+}
+
+func (e *LinkError) Error() string { return e.Msg }
+
+// classifyTokenErr übersetzt Fehler beim Token-Abruf. codeFlow: der Abruf
+// tauschte einen Autorisierungs-Code (invalid_grant = Code), sonst einen
+// Refresh-Token (invalid_grant = Token widerrufen).
+func classifyTokenErr(err error, codeFlow bool) error {
+	var te *tokenError
+	switch {
+	case errors.As(err, &te) && strings.Contains(te.body, "invalid_grant"):
+		if codeFlow {
+			return &LinkError{Step: "code", Msg: "Code abgelaufen oder schon benutzt — Dropbox erneut öffnen, „Zulassen“ klicken und den neuen Code sofort einfügen"}
+		}
+		return &LinkError{Step: "code", Msg: "Refresh-Token ungültig oder widerrufen — „Mit Dropbox verbinden…“ erneut durchlaufen"}
+	case errors.As(err, &te) && (strings.Contains(te.body, "invalid_client") || te.status == http.StatusUnauthorized):
+		return &LinkError{Step: "app", Msg: "App-Key oder App-Secret falsch — beide in der Dropbox-App unter „Settings“ nachsehen"}
+	case errors.As(err, &te):
+		return err
+	default:
+		return &LinkError{Step: "network", Msg: fmt.Sprintf("Dropbox nicht erreichbar: %v", err)}
+	}
+}
+
+// missingScopes liefert die fehlenden Pflicht-Rechte (leer bei unbekanntem Scope).
+func missingScopes(scope string) []string {
+	if scope == "" {
+		return nil
+	}
+	have := map[string]bool{}
+	for _, s := range strings.Fields(scope) {
+		have[s] = true
+	}
+	var missing []string
+	for _, s := range RequiredScopes {
+		if !have[s] {
+			missing = append(missing, s)
+		}
+	}
+	return missing
+}
+
+func scopeError(missing []string) error {
+	return &LinkError{Step: "app", Msg: fmt.Sprintf("dem Dropbox-Token fehlen Rechte: %s — in der Dropbox-App unter „Permissions“ setzen, „Submit“ klicken und neu freigeben", strings.Join(missing, ", "))}
+}
+
+// account fragt den Anzeigenamen des Kontos ab.
+func (c *Client) account(ctx context.Context, accessToken string) (string, error) {
+	var acc struct {
+		Name struct {
+			DisplayName string `json:"display_name"`
+		} `json:"name"`
+	}
+	if err := c.api(ctx, accessToken, "/2/users/get_current_account", "null", &acc); err != nil {
+		return "", fmt.Errorf("Dropbox-Konto nicht abfragbar: %w", err)
+	}
+	if acc.Name.DisplayName == "" {
+		return "unbekannt", nil
+	}
+	return acc.Name.DisplayName, nil
+}
+
 // Check prüft die Verbindung ohne etwas hochzuladen: Refresh-Token frisch
 // einlösen (am Cache vorbei — sonst ginge ein widerrufener Token bis zu 4 h
 // als „ok" durch), Rechte des Tokens prüfen, Konto abfragen.
@@ -160,46 +228,70 @@ func (c *Client) Check(ctx context.Context) (string, error) {
 	tok, err := c.refreshLocked(ctx, cfg)
 	c.mu.Unlock()
 	if err != nil {
-		var te *tokenError
-		switch {
-		case errors.As(err, &te) && strings.Contains(te.body, "invalid_grant"):
-			return "", fmt.Errorf("Refresh-Token ungültig oder widerrufen — Schritt 5+6 der Dropbox-Anleitung wiederholen und den neuen Refresh-Token eintragen")
-		case errors.As(err, &te) && (strings.Contains(te.body, "invalid_client") || te.status == http.StatusUnauthorized):
-			return "", fmt.Errorf("App-Key oder App-Secret falsch — beide in der Dropbox-App unter „Settings“ nachsehen (Anleitung Schritt 4)")
-		case errors.As(err, &te):
-			return "", err
-		default:
-			return "", fmt.Errorf("Dropbox nicht erreichbar: %v", err)
-		}
+		return "", classifyTokenErr(err, false)
 	}
-	if tok.Scope != "" {
-		have := map[string]bool{}
-		for _, s := range strings.Fields(tok.Scope) {
-			have[s] = true
-		}
-		var missing []string
-		for _, s := range RequiredScopes {
-			if !have[s] {
-				missing = append(missing, s)
-			}
-		}
-		if len(missing) > 0 {
-			return "", fmt.Errorf("dem Dropbox-Token fehlen Rechte: %s — in der Dropbox-App unter „Permissions“ setzen, „Submit“ klicken, dann Schritt 5+6 der Anleitung wiederholen (Anleitung Schritt 3)", strings.Join(missing, ", "))
-		}
+	if m := missingScopes(tok.Scope); len(m) > 0 {
+		return "", scopeError(m)
 	}
-	var acc struct {
-		Name struct {
-			DisplayName string `json:"display_name"`
-		} `json:"name"`
-	}
-	if err := c.api(ctx, tok.AccessToken, "/2/users/get_current_account", "null", &acc); err != nil {
-		return "", fmt.Errorf("Dropbox-Konto nicht abfragbar: %w", err)
-	}
-	name := acc.Name.DisplayName
-	if name == "" {
-		name = "unbekannt"
+	name, err := c.account(ctx, tok.AccessToken)
+	if err != nil {
+		return "", err
 	}
 	return fmt.Sprintf("Verbunden mit Dropbox-Konto „%s“ — Rechte vollständig", name), nil
+}
+
+// Linked ist das Ergebnis einer erfolgreichen Verknüpfung.
+type Linked struct {
+	RefreshToken string
+	Account      string
+}
+
+// Exchange tauscht einen Autorisierungs-Code (aus dem Freigabe-Link mit
+// token_access_type=offline) gegen einen Refresh-Token — das, was in der
+// Anleitung der curl-Befehl tat — und prüft Rechte und Konto. Berührt den
+// Token-Cache nicht: gespeichert wird erst, wenn der Aufrufer es tut.
+func (c *Client) Exchange(ctx context.Context, appKey, appSecret, code string) (Linked, error) {
+	var out Linked
+	if appKey == "" || appSecret == "" {
+		return out, &LinkError{Step: "app", Msg: "App-Key und App-Secret fehlen"}
+	}
+	if code == "" {
+		return out, &LinkError{Step: "code", Msg: "Code fehlt — Dropbox öffnen, „Zulassen“ klicken und den Code einfügen"}
+	}
+	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return out, err
+	}
+	req.SetBasicAuth(appKey, appSecret)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return out, classifyTokenErr(fmt.Errorf("dropbox token: %w", err), true)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return out, classifyTokenErr(&tokenError{status: resp.StatusCode, msg: fmt.Sprintf("dropbox token: %s: %s", resp.Status, body), body: string(body)}, true)
+	}
+	var tok struct {
+		tokenResponse
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
+		return out, err
+	}
+	if tok.RefreshToken == "" {
+		return out, &LinkError{Step: "code", Msg: "Dropbox hat keinen Refresh-Token geliefert — der Freigabe-Link braucht token_access_type=offline; bitte Dropbox über den Knopf im Dialog öffnen"}
+	}
+	if m := missingScopes(tok.Scope); len(m) > 0 {
+		return out, scopeError(m)
+	}
+	name, err := c.account(ctx, tok.AccessToken)
+	if err != nil {
+		return out, err
+	}
+	return Linked{RefreshToken: tok.RefreshToken, Account: name}, nil
 }
 
 const chunkSize = 8 << 20 // 8 MiB pro Session-Append

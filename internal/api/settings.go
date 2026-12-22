@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/dropbox"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modpack"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/settings"
@@ -137,6 +139,53 @@ func (s *Server) handleDropboxTest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), "settings.dropbox.test", "ok")
 	writeJSON(w, http.StatusOK, map[string]string{"message": msg})
+}
+
+// handleDropboxConnect führt den Verbindungs-Dialog zu Ende: Code gegen
+// Refresh-Token tauschen, Rechte + Konto prüfen und erst dann App-Key,
+// Secret und Token speichern. Leere Key/Secret = die gespeicherten nehmen.
+// Fehler tragen den Dialog-Schritt ("app", "code", "network"), zu dem das
+// UI zurückspringt; die alten Zugangsdaten bleiben dann unverändert.
+func (s *Server) handleDropboxConnect(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AppKey    string `json:"appKey"`
+		AppSecret string `json:"appSecret"`
+		Code      string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		httpError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	cur := s.settings.DropboxConfig()
+	key, secret := strings.TrimSpace(req.AppKey), strings.TrimSpace(req.AppSecret)
+	if key == "" {
+		key = cur.AppKey
+	}
+	if secret == "" {
+		secret = cur.AppSecret
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	linked, err := s.dropboxExchange(ctx, key, secret, strings.TrimSpace(req.Code))
+	if err != nil {
+		s.audit(r.Context(), "settings.dropbox.connect", "fehlgeschlagen: "+err.Error())
+		step := ""
+		var le *dropbox.LinkError
+		if errors.As(err, &le) {
+			step = le.Step
+		}
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "step": step})
+		return
+	}
+	s.settings.Set(settings.KeyDropboxKey, key)
+	s.settings.Set(settings.KeyDropboxSecret, secret)
+	s.settings.Set(settings.KeyDropboxToken, linked.RefreshToken)
+	s.audit(r.Context(), "settings.dropbox.connect", "verbunden mit konto „"+linked.Account+"“ (werte nicht protokolliert)")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message": "Verbunden mit Dropbox-Konto „" + linked.Account + "“ — Rechte vollständig",
+		"view":    s.settings.View(),
+		"values":  s.settings.Values(),
+	})
 }
 
 // validWebhook accepts Discord webhook URLs incl. the legacy discordapp.com
