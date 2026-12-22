@@ -5,13 +5,14 @@
   import {
     mc, listRoutines, recentRuns, runRoutine,
     listSnapshots, listRestorePlayers, playerVersions, restorePlayer,
-    restoreTestStatus, startRestoreTest, getSettings, saveSettings,
+    restoreTestStatus, startRestoreTest, selfBackupStatus, getSettings, saveSettings,
   } from './stream.js'
   import { describe, fmtNext } from './schedule.js'
 
   let routine = $state(null) // eingeschaltete Backup-Routine, sonst irgendeine
   let lastRun = $state(null)
   let runInfo = $state('')
+  let self = $state(null) // MSM-Daten im Backup
 
   let snaps = $state(null)
   let snapsBusy = $state(false)
@@ -66,6 +67,7 @@
 
   async function loadStatus() {
     loadTest()
+    selfBackupStatus().then((s) => (self = s)).catch(() => {})
     try {
       const rs = (await listRoutines()).filter((r) => r.kind === 'backup')
       routine = rs.find((r) => r.enabled) ?? rs[0] ?? null
@@ -164,6 +166,15 @@
     <p class="dim">{lastRun.message}</p>
   {:else if snaps?.length}
     <p>Letztes Backup: <strong>{fmt(snaps[0].time)}</strong></p>
+  {/if}
+  {#if self?.state === 'ok'}
+    <p class="dim">✔ MSM selbst (Einstellungen, Routinen, .env, Client-Paket) ist mitgesichert: {fmt(self.time)}</p>
+  {:else if self?.state}
+    <p class="warn-msg">⚠ MSM selbst (Einstellungen, Routinen, .env, Client-Paket) wurde nicht mitgesichert. {self.message}</p>
+    {#if self.command}
+      <p class="dim">Führe einmal auf dem Server im MSM-Ordner aus: <br /><code>{self.command}</code><br />Danach ist MSM ab dem nächsten Backup dabei.</p>
+    {/if}
+    {#if self.lastOk}<p class="dim">Zuletzt gesichert: {fmt(self.lastOk)}</p>{/if}
   {/if}
   {#if routine}
     <p class="dim">

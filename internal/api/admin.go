@@ -400,6 +400,10 @@ func (s *Server) handlePlayerVersions(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRestoreTestStatus / handleRestoreTestStart: Restore-Test.
+func (s *Server) handleSelfBackupStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.selfBackup.Status())
+}
+
 func (s *Server) handleRestoreTestStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.restoreTest.Status())
 }

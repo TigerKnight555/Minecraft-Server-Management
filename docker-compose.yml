@@ -137,18 +137,33 @@ services:
     # Repo beim allerersten Lauf automatisch anlegen; forget läuft NUR nach
     # erfolgreichem check (Konzept: Datenintegrität)
     command:
-      - >
-        restic cat config >/dev/null 2>&1 || restic init;
-        restic backup /data --host mc-fabric
-        --exclude /data/mods/.msm-staging --exclude /data/.msm-restore
-        && restic check --read-data-subset=5%
-        && restic forget --host mc-fabric --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+      # MSM selbst (eigener Snapshot, Host "msm") läuft zuerst und getrennt:
+      # scheitert es, bleibt das Welt-Backup davon unberührt. MSM liest das
+      # Ergebnis aus der letzten Zeile, die Zusammenfassung aus dem Rest.
+      - |
+        restic cat config >/dev/null 2>&1 || restic init
+        restic backup /msm/data/backup /msm/env /msm/client-pack --host msm
+        self=$$?
+        # restic meldet Erfolg, auch wenn eine Quelle fehlt
+        [ -s /msm/data/backup/msm.db ] && [ -s /msm/env ] || self=90
+        restic backup /data --host mc-fabric \
+          --exclude /data/mods/.msm-staging --exclude /data/.msm-restore \
+        && restic check --read-data-subset=5% \
+        && restic forget --host mc-fabric --host msm --group-by host --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+        rc=$$?
+        echo "msm-sicherung: $$self"
+        exit $$rc
     environment:
       RESTIC_REPOSITORY: /nas/restic
       RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
       RESTIC_CACHE_DIR: /cache
     volumes:
       - ${MC_DATA_PATH:?MC_DATA_PATH in .env setzen}:/data:ro
+      # MSM selbst: aus dem Volume liest restic nur /msm/data/backup (Kopie
+      # der Datenbank, legt MSM vor jedem Lauf an)
+      - msm-data:/msm/data:ro
+      - ./.env:/msm/env:ro
+      - ${MC_CLIENT_PACK_PATH:?MC_CLIENT_PACK_PATH in .env setzen}:/msm/client-pack:ro
       - restic-cache:/cache
       # NAS-Automount: rslave, damit ein Host-Mount nach Container-Erstellung
       # im Container ankommt (systemd-Automount mountet erst bei Zugriff)

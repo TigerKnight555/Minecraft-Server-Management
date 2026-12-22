@@ -42,6 +42,8 @@ type Runner struct {
 	// Timeout/PollStep are exported for tests; defaults set in New.
 	Timeout  time.Duration
 	PollStep time.Duration
+
+	Self *Self // MSM-Daten mitsichern (nil = nur die Welt)
 }
 
 func New(docker Docker, containers resolver, container string, log *slog.Logger) *Runner {
@@ -80,6 +82,14 @@ func (r *Runner) Run(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("backup läuft bereits (Container %s aktiv)", r.container)
 	}
 
+	var prepErr error
+	if r.Self != nil {
+		if prepErr = r.Self.prepare(ctx); prepErr != nil {
+			r.log.Error("msm db copy failed", "err", prepErr) // Welt trotzdem sichern
+		}
+		defer r.Self.cleanup()
+	}
+
 	started := time.Now()
 	if err := r.docker.StartContainer(ctx, id); err != nil {
 		return "", fmt.Errorf("backup-container starten: %w", err)
@@ -93,6 +103,9 @@ func (r *Runner) Run(ctx context.Context) (string, error) {
 	// nur 40 Zeilen fehlte die Zusammenfassung, sobald alte Snapshots
 	// wegfielen (WSL-Test 2026-11-10), also im Dauerbetrieb jede Nacht.
 	logs, _ := r.docker.TailLogs(ctx, id, 400)
+	if r.Self != nil {
+		r.Self.record(prepErr, logs, det.ExitCode == 0)
+	}
 	if det.ExitCode != 0 {
 		return "", fmt.Errorf("backup fehlgeschlagen (exit %d nach %s): %s",
 			det.ExitCode, dur, tailSummary(logs, 400))
