@@ -220,6 +220,16 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 			add(levelInfo, "world.rescue", "backups", "Eine alte Welt belegt noch Speicherplatz", "Sie stammt von vor dem Zurücksetzen. Brauchst du sie nicht mehr, lösche sie im Tab „Backups“.")
 		}
 	}
+	if s.second != nil {
+		if st := s.second.Status(); st.Configured {
+			switch {
+			case st.Running:
+				add(levelBusy, "second", "backups", "Backup wird auf das zweite Ziel kopiert", "")
+			case st.State == backup.SelfFailed:
+				add(levelWarn, "second.failed", "backups", "Zweites Backup hat nicht geklappt", st.Message)
+			}
+		}
+	}
 	if s.selfBackup != nil {
 		switch st := s.selfBackup.Status(); st.State {
 		case backup.SelfFailed:
