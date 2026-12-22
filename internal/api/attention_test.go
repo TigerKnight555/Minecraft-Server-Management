@@ -3,6 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,8 +14,10 @@ import (
 
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/backup"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/collector"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/hostctl"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/jvmstats"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mock"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/selfupdate"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/storage"
 )
 
@@ -164,4 +169,37 @@ func TestWhen(t *testing.T) {
 			t.Errorf("when = %q, want %q", got, want)
 		}
 	}
+}
+
+func TestAttentionSelfUpdate(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`[{"name":"v2.0.0"}]`))
+	}))
+	defer gh.Close()
+	srv, _, cancel := testServer(t)
+	defer cancel()
+	srv.admin = nil
+	dir := t.TempDir()
+	srv.selfupdate = selfupdate.New("o/r", "", "v1.0.0", hostctl.NewSignaler(dir))
+	srv.selfupdate.SetAPIBase(gh.URL)
+	srv.selfupdate.Check(context.Background())
+	time.Sleep(60 * time.Millisecond)
+	now := time.Now()
+	check := func(want string) {
+		t.Helper()
+		if got := ids(srv.attention(context.Background(), now)); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	check("info:msm.update info:msm.helper")
+	os.WriteFile(filepath.Join(dir, "watcher.version"), []byte("2"), 0o644)
+	result := func(state, to string) {
+		os.WriteFile(filepath.Join(dir, "selfupdate.result"), []byte(fmt.Sprintf("state=%s\nto=%s\ntime=%d\n", state, to, now.Unix())), 0o644)
+	}
+	result("running", "v2.0.0")
+	check("busy:msm.updating")
+	result("rolledback", "v2.0.0")
+	check("warn:msm.update.failed")
+	result("rolledback", "v1.9.0") // inzwischen gibt es etwas Neueres
+	check("info:msm.update")
 }

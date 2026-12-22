@@ -274,7 +274,7 @@ func (s *Server) handleSelfUpdateApply(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	if err := s.selfupdate.Apply(req.Tag); err != nil {
+	if err := s.selfupdate.Apply(r.Context(), req.Tag); err != nil {
 		httpError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -283,7 +283,7 @@ func (s *Server) handleSelfUpdateApply(w http.ResponseWriter, r *http.Request) {
 	s.audit(r.Context(), "system.selfupdate", "tag="+req.Tag)
 	s.log.Info("selbst-update angestoßen", "tag", req.Tag)
 	writeJSON(w, http.StatusAccepted, map[string]string{
-		"message": "Update auf " + req.Tag + " angestoßen — das Dashboard ist während des Neubaus (~1–2 min) kurz weg und meldet sich mit der neuen Version zurück.",
+		"message": "Update auf " + req.Tag + " angestoßen. Das Bauen dauert ein paar Minuten, danach ist das Dashboard kurz weg.",
 	})
 }
 

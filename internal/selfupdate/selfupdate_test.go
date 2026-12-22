@@ -3,17 +3,27 @@ package selfupdate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/hostctl"
 )
 
 type fakeSignal struct {
-	mu   sync.Mutex
-	tags []string
+	mu       sync.Mutex
+	tags     []string
+	result   *hostctl.SelfUpdateResult
+	rollback bool
 }
+
+func (f *fakeSignal) SelfUpdateResult() *hostctl.SelfUpdateResult { return f.result }
+func (f *fakeSignal) CanRollBack() bool                           { return f.rollback }
 
 func (f *fakeSignal) RequestSelfUpdate(tag string) error {
 	f.mu.Lock()
@@ -86,17 +96,17 @@ func TestApplyGuards(t *testing.T) {
 	c := New("o/r", "", "v1.0.0", sig)
 	c.SetAPIBase(srv.URL)
 
-	if err := c.Apply("v2.0.0"); err == nil || !strings.Contains(err.Error(), "kein Versions-Check") {
+	if err := c.Apply(context.Background(), "v2.0.0"); err == nil || !strings.Contains(err.Error(), "kein Versions-Check") {
 		t.Errorf("apply ohne Check: %v", err)
 	}
 	c.Check(context.Background())
-	if err := c.Apply("v9.9.9"); err == nil || !strings.Contains(err.Error(), "nicht der geprüfte") {
+	if err := c.Apply(context.Background(), "v9.9.9"); err == nil || !strings.Contains(err.Error(), "nicht der geprüfte") {
 		t.Errorf("falscher Tag akzeptiert: %v", err)
 	}
-	if err := c.Apply(`v2.0.0"; rm -rf`); err == nil {
+	if err := c.Apply(context.Background(), `v2.0.0"; rm -rf`); err == nil {
 		t.Error("injection-Tag akzeptiert")
 	}
-	if err := c.Apply("v2.0.0"); err != nil {
+	if err := c.Apply(context.Background(), "v2.0.0"); err != nil {
 		t.Fatalf("gültiger Apply: %v", err)
 	}
 	if len(sig.tags) != 1 || sig.tags[0] != "v2.0.0" {
@@ -119,5 +129,58 @@ func TestSemverParsing(t *testing.T) {
 		if got := newerOrEqual(c.a, c.b); got != c.aGEb {
 			t.Errorf("newerOrEqual(%q,%q) = %v, want %v", c.a, c.b, got, c.aGEb)
 		}
+	}
+}
+
+func TestApplyBacksUpAndBlocksSecondRun(t *testing.T) {
+	srv := tagServer(t, "v2.0.0")
+	defer srv.Close()
+	ctx := context.Background()
+	sig := &fakeSignal{rollback: true}
+	c := New("o/r", "", "v1.0.0", sig)
+	c.SetAPIBase(srv.URL)
+	c.Check(ctx)
+
+	c.Backup = func(context.Context) error { return errors.New("voll") }
+	if err := c.Apply(ctx, "v2.0.0"); err == nil || len(sig.tags) != 0 {
+		t.Errorf("ohne Datenbank-Kopie gestartet: %v, %v", err, sig.tags)
+	}
+	saved := 0
+	c.Backup = func(context.Context) error { saved++; return nil }
+	sig.result = &hostctl.SelfUpdateResult{State: "running", To: "v2.0.0", Time: time.Now()}
+	if err := c.Apply(ctx, "v2.0.0"); err == nil || saved != 0 {
+		t.Errorf("zweites Update angenommen (%v) oder Kopie überschrieben (%d)", err, saved)
+	}
+	sig.result.Time = time.Now().Add(-2 * time.Hour) // hängengeblieben
+	if err := c.Apply(ctx, "v2.0.0"); err != nil || saved != 1 || len(sig.tags) != 1 {
+		t.Errorf("err=%v saved=%d tags=%v", err, saved, sig.tags)
+	}
+}
+
+func TestReportOnceAndOnlyToAdmin(t *testing.T) {
+	bus := events.New()
+	ch, stop := bus.Subscribe(8)
+	defer stop()
+	kv := map[string]string{}
+	get, set := func(k string) string { return kv[k] }, func(k, v string) { kv[k] = v }
+	sig := &fakeSignal{}
+	c := New("o/r", "", "v1.0.0", sig)
+	for _, state := range []string{"", "running", "ok"} {
+		if state != "" {
+			sig.result = &hostctl.SelfUpdateResult{State: state, Time: time.Unix(1, 0)}
+		}
+		c.reportOnce(bus, get, set)
+	}
+	if len(ch) != 0 {
+		t.Fatalf("%d Meldungen ohne Fehler", len(ch))
+	}
+	sig.result = &hostctl.SelfUpdateResult{State: "rolledback", To: "v2.0.0", Time: time.Unix(2, 0), Message: "Grund"}
+	c.reportOnce(bus, get, set)
+	c.reportOnce(bus, get, set)
+	if len(ch) != 1 {
+		t.Fatalf("%d Meldungen, want 1", len(ch))
+	}
+	if ev := <-ch; !events.AdminOnly(ev.Type) || ev.Message != "Grund" {
+		t.Errorf("event = %+v", ev)
 	}
 }

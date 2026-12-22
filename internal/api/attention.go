@@ -324,8 +324,17 @@ func (s *Server) attentionUpdates(ctx context.Context, now time.Time, add addFun
 		}
 	}
 	if s.selfupdate != nil {
-		if st := s.selfupdate.Status(); st.Newer {
+		st := s.selfupdate.Status()
+		switch r := st.Result; {
+		case r.Running(now):
+			add(levelBusy, "msm.updating", "settings", "MSM-Update auf "+r.To+" läuft", r.Message)
+		case r.Bad() && st.Newer && r.To == st.Latest:
+			add(levelWarn, "msm.update.failed", "settings", "MSM-Update auf "+r.To+" hat nicht geklappt", r.Message)
+		case st.Newer:
 			add(levelInfo, "msm.update", "settings", "MSM "+st.Latest+" ist verfügbar", "")
+		}
+		if !st.Rollback {
+			add(levelInfo, "msm.helper", "settings", "MSM-Updates haben noch keinen Rückweg", "Dafür muss auf dem Server einmal ein Befehl laufen. Du findest ihn in den Einstellungen.")
 		}
 	}
 }

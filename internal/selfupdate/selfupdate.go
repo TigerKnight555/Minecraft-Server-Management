@@ -18,6 +18,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/hostctl"
 )
 
 // tagRe: was als Release-Tag akzeptiert wird — der Wert wandert in eine
@@ -31,11 +34,16 @@ type Status struct {
 	Newer     bool      `json:"newer"`           // Update verfügbar?
 	CheckedAt time.Time `json:"checkedAt"`       // letzter erfolgreicher Check
 	Error     string    `json:"error,omitempty"` // letzter Check-Fehler (z. B. Repo privat)
+
+	Rollback bool                      `json:"rollback"`         // Host-Helfer kann ein kaputtes Update zurücknehmen
+	Result   *hostctl.SelfUpdateResult `json:"result,omitempty"` // Rückmeldung zum letzten Update
 }
 
 // Signaler writes the host request (hostctl.Signaler satisfies this).
 type Signaler interface {
 	RequestSelfUpdate(tag string) error
+	SelfUpdateResult() *hostctl.SelfUpdateResult
+	CanRollBack() bool
 }
 
 type Checker struct {
@@ -45,6 +53,10 @@ type Checker struct {
 	signal  Signaler
 	http    *http.Client
 	apiBase string // overridable in tests
+
+	// Backup kopiert die Datenbank vor dem Update; der Host-Helfer spielt
+	// die Kopie zurück, wenn die neue Version nicht startet. Nil = keine.
+	Backup func(ctx context.Context) error
 
 	mu     sync.Mutex
 	status Status
@@ -65,8 +77,15 @@ func (c *Checker) SetAPIBase(base string) { c.apiBase = base }
 func (c *Checker) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.view()
+}
+
+// view ergänzt den Check-Stand um alles, was sich ohne Check ändert.
+func (c *Checker) view() Status {
 	s := c.status
 	s.Current = c.current
+	s.Rollback = c.signal.CanRollBack()
+	s.Result = c.signal.SelfUpdateResult()
 	return s
 }
 
@@ -77,18 +96,14 @@ func (c *Checker) Check(ctx context.Context) (Status, error) {
 	defer c.mu.Unlock()
 	if err != nil {
 		c.status.Error = err.Error()
-		s := c.status
-		s.Current = c.current
-		return s, err
+		return c.view(), err
 	}
 	c.status = Status{
 		Latest:    latest,
 		Newer:     latest != "" && !sameVersion(c.current, latest) && !newerOrEqual(c.current, latest),
 		CheckedAt: time.Now(),
 	}
-	s := c.status
-	s.Current = c.current
-	return s, nil
+	return c.view(), nil
 }
 
 // Run checks daily (Ergebnis landet im Status; die UI pollt).
@@ -106,7 +121,7 @@ func (c *Checker) Run(ctx context.Context) {
 }
 
 // Apply validates the tag against the last check and signals the host.
-func (c *Checker) Apply(tag string) error {
+func (c *Checker) Apply(ctx context.Context, tag string) error {
 	if !tagRe.MatchString(tag) {
 		return fmt.Errorf("ungültiger Tag %q", tag)
 	}
@@ -119,6 +134,14 @@ func (c *Checker) Apply(tag string) error {
 	}
 	if !s.Newer {
 		return fmt.Errorf("version %s läuft bereits", s.Current)
+	}
+	if s.Result.Running(time.Now()) {
+		return fmt.Errorf("es läuft schon ein Update auf %s", s.Result.To)
+	}
+	if c.Backup != nil && s.Rollback {
+		if err := c.Backup(ctx); err != nil {
+			return fmt.Errorf("die Datenbank ließ sich nicht sichern, Update nicht gestartet: %w", err)
+		}
 	}
 	return c.signal.RequestSelfUpdate(tag)
 }
@@ -214,4 +237,37 @@ func newerOrEqual(a, b string) bool {
 		}
 	}
 	return true
+}
+
+// Report meldet ein gescheitertes Update einmal (nur an den Admin). Läuft
+// im Takt, weil MSM bei einem gescheiterten Build nicht neu startet.
+func (c *Checker) Report(ctx context.Context, bus *events.Bus, get func(string) string, set func(string, string)) {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		c.reportOnce(bus, get, set)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (c *Checker) reportOnce(bus *events.Bus, get func(string) string, set func(string, string)) {
+	const key = "selfupdate.reported"
+	r := c.signal.SelfUpdateResult()
+	if r == nil || !r.Bad() {
+		return
+	}
+	id := strconv.FormatInt(r.Time.Unix(), 10)
+	if get(key) == id {
+		return
+	}
+	set(key, id)
+	bus.Publish(events.Event{
+		Type: events.TypeSelfUpdateFailed, Severity: events.SevError,
+		Title:   "🛠️ MSM-Update auf " + r.To + " hat nicht geklappt",
+		Message: r.Message,
+	})
 }

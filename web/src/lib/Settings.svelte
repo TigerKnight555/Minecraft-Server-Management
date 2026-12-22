@@ -98,14 +98,46 @@
   }
   onMount(() => loadUpdate(false))
 
+  // Nach dem Start mitlesen, bis der Host-Helfer ein Ergebnis meldet.
+  // Während MSM neu startet, schlägt die Abfrage fehl — das gehört dazu.
+  let watching = $state(false)
+  let unreachable = $state(false)
+  let running = $derived(upd?.result?.state === 'running' && Date.now() - Date.parse(upd.result.time) < 3600e3)
+  let updateFailed = $derived(upd?.newer && upd.result?.to === upd.latest && ['failed', 'rolledback', 'broken'].includes(upd.result.state))
+  let pollTimer
+  onDestroy(() => clearTimeout(pollTimer))
+
+  function watchUpdate(before, version, since = Date.now()) {
+    watching = true
+    pollTimer = setTimeout(async () => {
+      try {
+        upd = await selfUpdateStatus(false)
+        unreachable = false
+      } catch {
+        unreachable = true
+      }
+      const r = upd?.result
+      const done = !unreachable && (upd.current !== version || (r && r.time !== before && r.state !== 'running'))
+      if (done && upd.current !== version) return location.reload() // neue Oberfläche laden
+      if (done || Date.now() - since > 3600e3) {
+        watching = false
+        msg.update = null
+        return
+      }
+      watchUpdate(before, version, since)
+    }, 3000)
+  }
+
   async function applyUpdate() {
     if (!upd?.latest) return
     if (!confirm(`MSM auf ${upd.latest} aktualisieren?
 
-Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Minecraft-Server läuft normal weiter.`)) return
+${upd.rollback ? 'Startet die neue Version nicht sauber, kommt die jetzige von selbst zurück. Einstellungen, die du während des Updates änderst, können dabei verloren gehen.' : 'Achtung: Startet die neue Version nicht, musst du sie auf dem Server von Hand zurücknehmen.'} Der Minecraft-Server läuft normal weiter.`)) return
     updBusy = true
+    const before = upd.result?.time
     await test('update', () => selfUpdateApply(upd.latest))
     updBusy = false
+    if (msg.update?.ok) watchUpdate(before, upd.current)
   }
 </script>
 
@@ -230,12 +262,27 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
           {#if upd.latest} · Neueste Version: <strong>{upd.latest}</strong>{/if}
           {#if upd.error} · <span style="color:var(--err)">{upd.error}</span>{/if}
         </p>
+        {#if watching || running}
+          <p class="ok-msg" role="status">
+            ⏳ {unreachable ? 'MSM startet gerade neu …' : (running ? upd.result.message + ' …' : 'Update wird vorbereitet …')}
+          </p>
+        {:else if updateFailed}
+          <p class="err-msg" role="status">✖ Update auf {upd.result.to} hat nicht geklappt. {upd.result.message}</p>
+        {/if}
         <div class="row">
           {#if upd.newer}
-            <button class="btn accent" onclick={applyUpdate} disabled={updBusy}>Auf {upd.latest} aktualisieren</button>
+            <button class="btn accent" onclick={applyUpdate} disabled={updBusy || watching || running}>Auf {upd.latest} aktualisieren</button>
           {/if}
           <button class="btn" onclick={() => loadUpdate(true)}>Jetzt prüfen</button>
         </div>
+        {#if upd.rollback}
+          <p class="dim">Startet eine neue Version nicht sauber, stellt MSM die vorherige von selbst wieder her.</p>
+        {:else}
+          <p class="dim">
+            Updates haben noch keinen Rückweg. Führe dafür einmal auf dem Server im MSM-Ordner aus:
+            <code>sudo bash deploy/host-watcher/install.sh</code>
+          </p>
+        {/if}
       {:else}
         <p class="dim">Versions-Check nicht verfügbar.</p>
       {/if}
