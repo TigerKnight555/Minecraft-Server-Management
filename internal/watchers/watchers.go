@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/collector"
@@ -242,6 +243,7 @@ type Net struct {
 	MaxLossPct float64
 
 	degraded   bool
+	shown      atomic.Bool // degraded für andere Goroutinen (Dashboard)
 	badStreak  int
 	goodStreak int
 	since      time.Time
@@ -292,6 +294,9 @@ func (n *Net) Run(ctx context.Context) {
 	}
 }
 
+// Degraded reports whether the connection currently counts as unstable.
+func (n *Net) Degraded() bool { return n.shown.Load() }
+
 // step advances the hysteresis state machine (exported logic for tests).
 func (n *Net) step(s collector.WANSample) {
 	if n.bad(s) {
@@ -304,6 +309,7 @@ func (n *Net) step(s collector.WANSample) {
 	switch {
 	case !n.degraded && n.badStreak >= n.Sustain:
 		n.degraded = true
+		n.shown.Store(true)
 		n.since = time.Now()
 		n.bus.Publish(events.Event{
 			Type: events.TypeNetDegraded, Severity: events.SevWarn,
@@ -312,6 +318,7 @@ func (n *Net) step(s collector.WANSample) {
 		})
 	case n.degraded && n.goodStreak >= n.Sustain:
 		n.degraded = false
+		n.shown.Store(false)
 		n.bus.Publish(events.Event{
 			Type: events.TypeNetOK, Severity: events.SevSuccess,
 			Title:   "🌐 Internet wieder stabil",
@@ -321,6 +328,12 @@ func (n *Net) step(s collector.WANSample) {
 }
 
 // ---- Ressourcen-Schwellwerte ------------------------------------------------
+
+// Grenzwerte in Prozent — gelten auch für „Was ist los?" im Dashboard.
+const (
+	DiskMaxPct = 90
+	MemMaxPct  = 95
+)
 
 // Resource warns once when disk or RAM cross their thresholds and arms
 // itself again after recovery (einfache Hysterese über Re-Arm-Marge).
@@ -339,7 +352,7 @@ type Resource struct {
 func NewResource(host func() collector.HostSample, bus *events.Bus) *Resource {
 	return &Resource{
 		host: host, bus: bus,
-		Interval: time.Minute, DiskMaxPct: 90, MemMaxPct: 95, rearmMargin: 5,
+		Interval: time.Minute, DiskMaxPct: DiskMaxPct, MemMaxPct: MemMaxPct, rearmMargin: 5,
 	}
 }
 

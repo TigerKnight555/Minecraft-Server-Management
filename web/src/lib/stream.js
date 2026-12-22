@@ -200,6 +200,8 @@ export async function logout() {
   authenticated.set(false)
 }
 
+export const attention = () => apiFetch('/api/attention')
+
 // --- container actions ---
 export function containerAction(name, action) {
   return apiFetch(`/api/containers/${encodeURIComponent(name)}/${action}`, { method: 'POST' })
