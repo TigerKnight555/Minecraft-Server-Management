@@ -104,6 +104,19 @@ freien Platz, wie die Serverdaten groß sind, plus Reserve; sonst startet der
 Test nicht. Bei Problemen meldet sich MSM nur beim Admin: Einstellungen →
 Discord → „Admin-Webhook-URL" (ein Channel, den Spieler nicht sehen).
 
+**MSM selbst** ist im Backup dabei: Einstellungen, Routinen, Verlauf, `.env`
+und Client-Paket. Wer von einer Version vor v1.11.0 kommt, legt dafür einmal
+den Backup-Container neu an (die Welt-Backups bleiben erhalten):
+
+```sh
+docker compose --profile backup up -d --no-start mc-backup
+```
+
+**MSM zurückholen** (z. B. auf einem neuen Server, NAS eingehängt, Repo
+geklont): `bash scripts/restore-msm.sh /mnt/mc-backups`, danach
+`bash install.sh`. Dafür brauchst du das restic-Passwort aus dem
+Passwort-Manager. Die Welt holt das Skript nicht zurück.
+
 ## Nächtlicher Host-Reboot
 
 Routine vom Typ **„Host-Reboot"** (z. B. `30 3 * * *`). MSM warnt die Spieler,

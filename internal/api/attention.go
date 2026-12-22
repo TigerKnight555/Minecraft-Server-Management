@@ -207,6 +207,14 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 			}
 		}
 	}
+	if s.selfBackup != nil {
+		switch st := s.selfBackup.Status(); st.State {
+		case backup.SelfFailed:
+			add(levelWarn, "selfbackup.failed", "backups", "MSM-Daten wurden nicht mitgesichert", st.Message)
+		case backup.SelfMissing:
+			add(levelWarn, "selfbackup.missing", "backups", "MSM-Daten fehlen noch im Backup", "Dafür muss auf dem Server einmal ein Befehl laufen. Du findest ihn im Tab „Backups“.")
+		}
+	}
 	if s.admin == nil {
 		return
 	}

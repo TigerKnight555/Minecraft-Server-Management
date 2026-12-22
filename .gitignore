@@ -9,3 +9,5 @@ web/dist/*
 !web/dist/.gitkeep
 .idea/
 .vscode/
+.env.vor-restore
+.msm-restore.*/

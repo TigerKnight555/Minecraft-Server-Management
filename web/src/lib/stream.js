@@ -233,6 +233,7 @@ export const versionWatchCheck = (version = '') =>
 export const restorePlayer = (uuid, snapshot) =>
   apiFetch('/api/backup/restore-player', { method: 'POST', body: JSON.stringify({ uuid, snapshot }) })
 export const listSnapshots = (refresh) => apiFetch('/api/backup/snapshots' + (refresh ? '?refresh=1' : ''))
+export const selfBackupStatus = () => apiFetch('/api/backup/self')
 export const restoreTestStatus = () => apiFetch('/api/backup/test')
 export const startRestoreTest = () => apiFetch('/api/backup/test', { method: 'POST' })
 export const playerVersions = (uuid) => apiFetch(`/api/backup/versions?uuid=${encodeURIComponent(uuid)}`)

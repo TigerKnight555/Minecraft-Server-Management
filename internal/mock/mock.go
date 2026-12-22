@@ -69,7 +69,7 @@ func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
 		}
 		return fakeRestoreLog(), nil
 	}
-	return "processed 1234 files, 5.6 GiB in 0:42\nAdded to the repository: 120 MiB\nsnapshot ab12cd34 saved\n", nil
+	return "processed 1234 files, 5.6 GiB in 0:42\nAdded to the repository: 120 MiB\nsnapshot ab12cd34 saved\nmsm-sicherung: 0\n", nil
 }
 
 func (d *Docker) ContainerStats(_ context.Context, id string) (collector.ContainerStats, error) {
