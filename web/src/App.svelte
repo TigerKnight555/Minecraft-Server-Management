@@ -5,6 +5,7 @@
     authRequired, authenticated, checkAuth, logout, versionWatch,
     startVersionUpgrade, versionUpgradeStatus, unsavedSettings,
   } from './lib/stream.js'
+  import Attention from './lib/Attention.svelte'
   import Chart from './lib/Chart.svelte'
   import LogViewer from './lib/LogViewer.svelte'
   import RconConsole from './lib/RconConsole.svelte'
@@ -171,6 +172,8 @@
   {:else if tab === 'settings'}
     <div class="panels"><Settings /></div>
   {:else}
+
+  <Attention {go} />
 
   <div class="tiles">
     <div class="tile {$mc?.online ? 'ok' : 'err'}">
