@@ -241,8 +241,15 @@ func main() {
 	// create/exec) und überwacht den Exit-Code. Stop/Start des MC-Servers
 	// rund ums Backup übernimmt die Scheduler-Kette.
 	var restore *backup.Restore
+	selfBackup := &backup.Self{Get: kvGet, Set: kvSet, Bus: bus, Log: log}
+	if sq, ok := store.(*storage.SQLite); ok {
+		// Compose hängt das Volume in mc-backup unter /msm/data ein
+		selfBackup.Dir = filepath.Join(filepath.Dir(envOr("MSM_DB_PATH", "/data/msm.db")), "backup")
+		selfBackup.Copy = sq.CopyTo
+	}
 	if bd, ok := docker.(backup.Docker); ok {
 		runner := backup.New(bd, coll, envOr("MSM_BACKUP_CONTAINER", "mc-backup"), log)
+		runner.Self = selfBackup
 		sched.SetBackupRunner(runner)
 		if sq, ok := store.(backup.FreshnessStore); ok {
 			go backup.WatchFreshness(ctx, sq, bus, 26*time.Hour, log)
@@ -439,6 +446,7 @@ func main() {
 	var upgrader *upgrade.Orchestrator
 	if bd, ok := docker.(backup.Docker); ok {
 		bkRunner := backup.New(bd, coll, envOr("MSM_BACKUP_CONTAINER", "mc-backup"), log)
+		bkRunner.Self = selfBackup
 		upgradeSignal := hostctl.NewSignaler(signalDir)
 		upgrader = upgrade.New(rcon, controller, coll, mcState, bkRunner, modmgr,
 			watcher, upgradeSignal, bus, mcName, log)
@@ -656,6 +664,7 @@ func main() {
 			Watcher:     watcher,
 			Restore:     restore,
 			RestoreTest: restoreTest,
+			SelfBackup:  selfBackup,
 			MCDataDir:   mcDataDir,
 			MaintActive: func() bool {
 				return maint != nil && maint.Active()

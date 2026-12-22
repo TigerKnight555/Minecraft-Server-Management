@@ -203,3 +203,20 @@ func TestAttentionSelfUpdate(t *testing.T) {
 	result("rolledback", "v1.9.0") // inzwischen gibt es etwas Neueres
 	check("info:msm.update")
 }
+
+func TestAttentionSelfBackup(t *testing.T) {
+	srv, _, cancel := testServer(t)
+	defer cancel()
+	srv.admin = nil
+	time.Sleep(60 * time.Millisecond)
+	for state, want := range map[string]string{
+		"": "", `{"state":"ok"}`: "",
+		`{"state":"failed"}`:  "warn:selfbackup.failed",
+		`{"state":"missing"}`: "warn:selfbackup.missing",
+	} {
+		srv.selfBackup = &backup.Self{Get: func(string) string { return state }}
+		if got := ids(srv.attention(context.Background(), time.Now())); got != want {
+			t.Errorf("%s: %q, want %q", state, got, want)
+		}
+	}
+}
