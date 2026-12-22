@@ -30,7 +30,7 @@ import (
 
 // ErrNothingStaged signals an apply without staged files — callers like the
 // scheduler treat this as "nothing to do", not as a failure.
-var ErrNothingStaged = errors.New("nichts gestaged")
+var ErrNothingStaged = errors.New("nichts vorgemerkt")
 
 // Profilnamen — Server = Live-Mods des Minecraft-Servers, Client = Paket
 // für die Spieler.
@@ -524,7 +524,7 @@ func (m *Manager) Stage(ctx context.Context, profileName string, filenames []str
 	sdir := stagingDir(p)
 	manPath := filepath.Join(sdir, "manifest.json")
 	// Dateien mit einer Vormerkung (Entfernen, Update) bleiben unberührt —
-	// sonst würde „Alle stagen" eine vorgemerkte Entfernung zum Update machen
+	// sonst würde „Alle Updates vormerken" eine vorgemerkte Entfernung zum Update machen
 	m.stageMu.Lock()
 	pending, err := pendingOld(manPath)
 	m.stageMu.Unlock()

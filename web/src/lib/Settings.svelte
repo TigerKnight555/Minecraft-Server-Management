@@ -1,59 +1,73 @@
 <script>
-  import { onMount } from 'svelte'
+  import { onMount, onDestroy } from 'svelte'
   import DropboxConnect from './DropboxConnect.svelte'
-  import { getSettings, saveSettings, testDiscord, testModrinth, testDropbox, selfUpdateStatus, selfUpdateApply } from './stream.js'
+  import { unsavedSettings, getSettings, saveSettings, testDiscord, testModrinth, testDropbox, selfUpdateStatus, selfUpdateApply } from './stream.js'
 
   let view = $state(null)
-  let error = $state('')
-  let info = $state('')
+  let loadError = $state('')
   // Felder zeigen immer die aktuell wirksamen Werte (Nutzer-Entscheidung:
   // konfigurierte Werte sind sichtbar). Leeren + Speichern = löschen.
-  let fields = $state({ discordWebhook: '', dropboxKey: '', dropboxSecret: '', dropboxToken: '', modrinthProject: '', modrinthToken: '', modrinthStartVersion: '', autoPublish: true })
+  let fields = $state({})
+  let saved = $state({}) // letzter Stand vom Server
+  let msg = $state({}) // Meldung je Karte: { ok, text }
+  let busy = $state('')
 
-  function apply(res) {
+  // Jede Karte speichert nur ihre eigenen Felder
+  const CARDS = {
+    discord: ['discordWebhook'],
+    dropbox: ['dropboxKey', 'dropboxSecret', 'dropboxToken'],
+    modrinth: ['modrinthProject', 'modrinthToken', 'modrinthStartVersion'],
+  }
+  const clean = (v) => (v ?? '').trim()
+  const isDirty = (card) => CARDS[card].some((f) => clean(fields[f]) !== clean(saved[f]))
+  let dirty = $derived({ discord: isDirty('discord'), dropbox: isDirty('dropbox'), modrinth: isDirty('modrinth') })
+  $effect(() => { unsavedSettings.set(dirty.discord || dirty.dropbox || dirty.modrinth) })
+  onDestroy(() => unsavedSettings.set(false))
+
+  // nur die genannten Felder übernehmen — Eingaben in anderen Karten bleiben
+  function apply(res, names) {
     view = res.view
-    fields = { ...fields, ...res.values, autoPublish: res.view.autoPublish !== false }
+    for (const f of names) saved[f] = fields[f] = res.values[f] ?? ''
   }
 
-  async function refresh() {
+  onMount(async () => {
     try {
-      apply(await getSettings())
-      error = ''
+      apply(await getSettings(), Object.values(CARDS).flat())
     } catch (err) {
-      error = err.message
+      loadError = err.message
     }
-  }
-  onMount(refresh)
+  })
 
-  async function save() {
-    error = ''
-    info = ''
-    // alle Felder senden: Wert = setzen, leer = löschen (.env-Fallback greift)
+  // Aktion einer Karte ausführen, Ergebnis direkt in der Karte zeigen
+  async function act(card, fn) {
+    busy = card
+    msg[card] = null
     try {
-      apply(await saveSettings({
-        discordWebhook: fields.discordWebhook.trim(),
-        dropboxKey: fields.dropboxKey.trim(),
-        dropboxSecret: fields.dropboxSecret.trim(),
-        dropboxToken: fields.dropboxToken.trim(),
-        modrinthProject: fields.modrinthProject.trim(),
-        modrinthToken: fields.modrinthToken.trim(),
-        modrinthStartVersion: fields.modrinthStartVersion.trim(),
-        autoPublish: fields.autoPublish,
-      }))
-      info = 'Gespeichert — wirkt sofort, kein Neustart nötig.'
+      msg[card] = { ok: true, text: await fn() }
     } catch (err) {
-      error = err.message
+      msg[card] = { ok: false, text: err.message }
+    } finally {
+      busy = ''
     }
   }
 
-  async function doTest() {
-    error = ''
-    try {
-      const res = await testDiscord()
-      info = res.message
-    } catch (err) {
-      error = err.message
-    }
+  const save = (card) => act(card, async () => {
+    apply(await saveSettings(Object.fromEntries(CARDS[card].map((f) => [f, clean(fields[f])]))), CARDS[card])
+    return 'Gespeichert — wirkt sofort.'
+  })
+  const test = (card, fn) => act(card, async () => (await fn()).message)
+
+  // Schalter speichert sofort; bei Fehler springt er zurück
+  const setAutoPublish = (e) => {
+    const box = e.currentTarget
+    act('publish', async () => {
+      try {
+        apply(await saveSettings({ autoPublish: box.checked }), [])
+        return 'Gespeichert.'
+      } finally {
+        box.checked = view.autoPublish !== false
+      }
+    })
   }
 
   // Verbindungs-Dialog; bei Erfolg liefert er den neuen Einstellungs-Stand
@@ -61,37 +75,8 @@
   function dbxClosed(res) {
     dbxDialog = false
     if (res?.view) {
-      // nur Dropbox übernehmen — ungespeicherte Eingaben in anderen Feldern bleiben
-      view = res.view
-      for (const f of ['dropboxKey', 'dropboxSecret', 'dropboxToken']) fields[f] = res.values[f] ?? ''
-      dbxResult = { ok: true, msg: res.message }
-    }
-  }
-
-  // Dropbox-Test: Ergebnis direkt am Knopf (die Meldung oben ist weit weg)
-  let dbxBusy = $state(false)
-  let dbxResult = $state(null) // { ok, msg }
-  async function doTestDropbox() {
-    dbxBusy = true
-    dbxResult = null
-    try {
-      const res = await testDropbox()
-      dbxResult = { ok: true, msg: res.message }
-    } catch (err) {
-      dbxResult = { ok: false, msg: err.message }
-    } finally {
-      dbxBusy = false
-    }
-  }
-
-  async function doTestModrinth() {
-    error = ''
-    info = ''
-    try {
-      const res = await testModrinth()
-      info = res.message
-    } catch (err) {
-      error = err.message
+      apply(res, CARDS.dropbox)
+      msg.dropbox = { ok: true, text: res.message }
     }
   }
 
@@ -119,67 +104,60 @@
 
 Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Minecraft-Server läuft normal weiter.`)) return
     updBusy = true
-    try {
-      const res = await selfUpdateApply(upd.latest)
-      info = res.message
-    } catch (err) {
-      error = err.message
-    } finally {
-      updBusy = false
-    }
+    await test('update', () => selfUpdateApply(upd.latest))
+    updBusy = false
   }
 </script>
 
-<div class="panel wide">
-  <h2>Grundeinstellungen</h2>
-  <p class="dim">
-    Zugangsdaten für Integrationen — gespeichert auf dem Server, wirksam sofort ohne Neustart.
-    Feld leeren + Speichern löscht den Wert (dann gilt wieder die .env, falls dort einer steht).
-  </p>
-  {#if error}<div class="err-msg">{error}</div>{/if}
-  {#if info}<div class="ok-msg">{info}</div>{/if}
+{#snippet state(ok, yes, no)}<span class="pill {ok ? 'on' : ''}">{ok ? yes : no}</span>{/snippet}
 
-  {#if view}
-    <h3>Discord-Benachrichtigungen</h3>
-    <p class="dim">
-      Webhook erstellen: Discord-Channel → ⚙️ → Integrationen → Webhooks → „Neuer Webhook" → URL kopieren.
-      <strong>{status(view.discordWebhook)}</strong>
-    </p>
-    <div class="row">
-      <input type="text" bind:value={fields.discordWebhook}
-        placeholder="https://discord.com/api/webhooks/…" style="min-width: 28rem" />
-      {#if view.discordWebhook?.set}
-        <button class="btn" onclick={doTest}>Testnachricht senden</button>
-      {/if}
+{#snippet result(card)}
+  {#if msg[card]}<p class={msg[card].ok ? 'ok-msg' : 'err-msg'} role="status">{msg[card].ok ? '✔ ' : '✖ '}{msg[card].text}</p>{/if}
+{/snippet}
+
+{#snippet saveRow(card)}
+  <div class="row">
+    <button class="btn accent" onclick={() => save(card)} disabled={!dirty[card] || busy === card}>Speichern</button>
+    {#if dirty[card]}<span class="unsaved">● nicht gespeichert</span>{/if}
+  </div>
+{/snippet}
+
+{#if loadError}
+  <div class="panel wide"><div class="err-msg">{loadError}</div></div>
+{:else if !view}
+  <div class="panel wide"><div class="empty">Lade …</div></div>
+{:else}
+  <section class="panel">
+    <h2>Discord {@render state(view.discordWebhook?.set, 'eingerichtet', 'nicht eingerichtet')}</h2>
+    <p class="dim">MSM meldet Neustarts, Updates und Störungen in deinem Discord-Channel.</p>
+    <div class="grid">
+      <label>Webhook-URL <span class="dim">({status(view.discordWebhook)})</span>
+        <input type="text" bind:value={fields.discordWebhook} placeholder="https://discord.com/api/webhooks/…" /></label>
     </div>
+    <p class="dim">So bekommst du sie: Discord-Channel → ⚙️ → Integrationen → Webhooks → „Neuer Webhook" → URL kopieren.</p>
+    {@render saveRow('discord')}
+    {#if view.discordWebhook?.set}
+      <div class="row"><button class="btn" onclick={() => test('discord', testDiscord)} disabled={dirty.discord || busy === 'discord'}>Testnachricht senden</button></div>
+    {/if}
+    {@render result('discord')}
+  </section>
 
-    <h3>Client-Paket-Versand</h3>
-    <label class="check">
-      <input type="checkbox" bind:checked={fields.autoPublish} />
-      Client-Paket automatisch verschicken (nach Neustart und MC-Update)
-    </label>
-    <p class="dim">
-      Aus: MSM verschickt ein geändertes Client-Paket nicht selbst — die Spieler lesen „Das neue Mod-Paket verteilt der Admin",
-      und du verschickst es mit „Veröffentlichen" im Mods-Tab, wenn es so weit ist.
-    </p>
-
-    <h3>Dropbox (Client-Paket-Verteilung)</h3>
-    <p class="dim">Status: <strong>{view.dropboxReady ? '✔ eingerichtet' : 'nicht verbunden'}</strong></p>
+  <section class="panel">
+    <h2>Dropbox {@render state(view.dropboxReady, 'eingerichtet', 'nicht verbunden')}</h2>
+    <p class="dim">MSM lädt das Client-Paket als ZIP hoch und postet den Link in Discord.</p>
     <div class="row">
       {#if view.dropboxReady}
-        <button class="btn" onclick={doTestDropbox} disabled={dbxBusy}>{dbxBusy ? 'prüfe …' : 'Verbindung prüfen'}</button>
-        <button class="btn" class:accent={dbxResult?.ok === false} onclick={() => (dbxDialog = true)}>Neu verbinden</button>
+        <button class="btn" onclick={() => test('dropbox', testDropbox)} disabled={dirty.dropbox || busy === 'dropbox'}>{busy === 'dropbox' ? 'prüfe …' : 'Verbindung prüfen'}</button>
+        <button class="btn" class:accent={msg.dropbox?.ok === false} onclick={() => (dbxDialog = true)}>Neu verbinden</button>
       {:else}
         <button class="btn accent" onclick={() => (dbxDialog = true)}>Mit Dropbox verbinden</button>
       {/if}
     </div>
-    {#if dbxResult}
-      <p class={dbxResult.ok ? 'ok-msg' : 'err-msg'}>{dbxResult.ok ? '✔ ' : '✖ '}{dbxResult.msg}</p>
-    {/if}
+    {@render result('dropbox')}
     {#if dbxDialog}
       <DropboxConnect appKey={fields.dropboxKey} onclose={dbxClosed} />
     {/if}
-    <details class="howto manual">
+    <details class="howto">
       <summary>Zugangsdaten von Hand eintragen (normalerweise nicht nötig)</summary>
       <div class="grid">
         <label>App-Key <span class="dim">({status(view.dropboxKey)})</span>
@@ -189,11 +167,13 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
         <label>Refresh-Token <span class="dim">({status(view.dropboxToken)})</span>
           <input type="text" bind:value={fields.dropboxToken} /></label>
       </div>
-      <p class="dim">Danach unten auf „Speichern" klicken.</p>
+      {@render saveRow('dropbox')}
     </details>
+  </section>
 
-    <h3>Modrinth-Modpack (Updates in der Modrinth App)</h3>
-    <p class="dim">Status: <strong>{view.modrinthReady ? '✔ eingerichtet — mit „Verbindung prüfen" testen' : 'nicht eingerichtet — Anleitung unten'}</strong></p>
+  <section class="panel">
+    <h2>Modrinth-Modpack {@render state(view.modrinthReady, 'eingerichtet', 'nicht eingerichtet')}</h2>
+    <p class="dim">Spieler bekommen Updates über die Modrinth App.</p>
     <div class="grid">
       <label>Projekt (Slug oder ID) <span class="dim">({status(view.modrinthProject)})</span>
         <input type="text" bind:value={fields.modrinthProject} placeholder="mein-server-pack" /></label>
@@ -202,33 +182,13 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
       <label>Startversion <span class="dim">(Standard 1.0.0 — gilt nur für die erste Veröffentlichung)</span>
         <input type="text" bind:value={fields.modrinthStartVersion} placeholder="1.0.0" /></label>
     </div>
+    {@render saveRow('modrinth')}
     {#if view.modrinthReady}
-      <div class="row"><button class="btn" onclick={doTestModrinth}>Verbindung prüfen</button></div>
+      <div class="row"><button class="btn" onclick={() => test('modrinth', testModrinth)} disabled={dirty.modrinth || busy === 'modrinth'}>Verbindung prüfen</button></div>
     {/if}
-
-    <button class="btn accent" onclick={save}>Speichern</button>
-
-    <h3>MSM-Version (Selbst-Update)</h3>
-    {#if upd}
-      <p class="dim">
-        Läuft: <strong>{upd.current}</strong>
-        {#if upd.latest} · Neuester Release-Tag: <strong>{upd.latest}</strong>{/if}
-        {#if upd.error} · <span style="color:var(--err)">{upd.error}</span>{/if}
-      </p>
-      <div class="row">
-        {#if upd.newer}
-          <button class="btn accent" onclick={applyUpdate} disabled={updBusy}>Auf {upd.latest} aktualisieren</button>
-        {:else if upd.latest}
-          <span class="dim">✔ aktuell</span>
-        {/if}
-        <button class="btn" onclick={() => loadUpdate(true)}>Jetzt prüfen</button>
-      </div>
-    {:else}
-      <p class="dim">Versions-Check nicht verfügbar.</p>
-    {/if}
-
+    {@render result('modrinth')}
     <details class="howto">
-      <summary>📖 Anleitung: Modrinth-Modpack einrichten (einmalig, ~5 Minuten)</summary>
+      <summary>Anleitung: Modrinth-Modpack einrichten (einmalig, ~5 Minuten)</summary>
       <ol>
         <li><a href="https://modrinth.com" target="_blank" rel="noreferrer">modrinth.com</a> → anmelden → <strong>„Create a project"</strong> → Typ <strong>Modpack</strong> → Name, kurze Beschreibung, Lizenz und Icon eintragen. Den <strong>Slug</strong> (Teil der Adresse, z. B. <code>mein-server-pack</code>) oben als Projekt eintragen.</li>
         <li>Profilbild → <strong>Settings → Personal access tokens</strong> → „Create a PAT" → Name z. B. <code>MSM</code>, Rechte <strong>Create versions</strong>, <strong>Read projects</strong>, <strong>Read versions</strong> und <strong>Read user data</strong> → Token (beginnt mit <code>mrp_</code>) oben eintragen. <em>Der Token wird nur einmal angezeigt.</em></li>
@@ -238,13 +198,57 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
       </ol>
       <p class="dim">Spieler installieren das Modpack einmal über die Modrinth App (Modpack suchen → Installieren). Danach genügt bei jeder neuen Version ein Klick auf „Update"; Welten und Einstellungen bleiben erhalten.</p>
     </details>
-  {:else}
-    <div class="empty">Lade …</div>
-  {/if}
-</div>
+  </section>
+
+  <div class="col">
+    <section class="panel">
+      <h2>Client-Paket automatisch verschicken</h2>
+      <label class="check">
+        <input type="checkbox" checked={view.autoPublish !== false} onchange={setAutoPublish} disabled={busy === 'publish'} />
+        Nach Neustart und MC-Update an die Spieler verteilen
+      </label>
+      <p class="dim">
+        Aus: Du verschickst Änderungen selbst mit „Veröffentlichen" im Mods-Tab. Die Spieler lesen bis dahin
+        „Das neue Mod-Paket verteilt der Admin".
+      </p>
+      {@render result('publish')}
+    </section>
+
+    <section class="panel">
+      <h2>MSM-Version {#if upd?.latest}{@render state(!upd.newer, 'aktuell', 'Update verfügbar')}{/if}</h2>
+      {#if upd}
+        <p class="dim">
+          Läuft: <strong>{upd.current}</strong>
+          {#if upd.latest} · Neueste Version: <strong>{upd.latest}</strong>{/if}
+          {#if upd.error} · <span style="color:var(--err)">{upd.error}</span>{/if}
+        </p>
+        <div class="row">
+          {#if upd.newer}
+            <button class="btn accent" onclick={applyUpdate} disabled={updBusy}>Auf {upd.latest} aktualisieren</button>
+          {/if}
+          <button class="btn" onclick={() => loadUpdate(true)}>Jetzt prüfen</button>
+        </div>
+      {:else}
+        <p class="dim">Versions-Check nicht verfügbar.</p>
+      {/if}
+      {@render result('update')}
+    </section>
+  </div>
+
+  <p class="dim wide-note">
+    Änderungen wirken sofort, ohne Neustart. Feld leeren und speichern löscht den Wert (steht einer in der .env, gilt wieder der).
+  </p>
+{/if}
 
 <style>
-  h3 { margin: 1.1rem 0 0.3rem; font-size: 0.95rem; }
+  .col { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+  .wide-note { grid-column: 1 / -1; margin: 0; }
+  .pill {
+    margin-left: 0.5rem; padding: 0.15rem 0.55rem; border-radius: 10px; font-size: 0.72rem;
+    text-transform: none; letter-spacing: 0; background: #3a2f14; color: var(--warn);
+  }
+  .pill.on { background: #1c3829; color: var(--accent); }
+  .unsaved { color: var(--warn); font-size: 0.8rem; }
   .dim { color: var(--text-dim); font-size: 0.8rem; }
   .row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.4rem; }
   .grid { display: flex; flex-direction: column; gap: 0.6rem; max-width: 34rem; margin-bottom: 0.9rem; }
@@ -258,14 +262,14 @@ Das Dashboard ist während des Neubaus (~1-2 min) kurz nicht erreichbar. Der Min
     background: var(--panel-border); border: none; border-radius: 5px;
     color: var(--text); padding: 0.4rem 0.9rem; cursor: pointer; font-size: 0.8rem;
   }
+  .btn:disabled { opacity: 0.4; cursor: default; }
   .btn.accent { background: var(--accent); color: #0f1419; font-weight: 600; }
   .err-msg { color: var(--err); font-size: 0.85rem; margin: 0.4rem 0; }
   .check { display: flex; gap: 0.5rem; align-items: center; font-size: 0.85rem; }
   .check input { padding: 0; }
   .ok-msg { color: var(--accent); font-size: 0.85rem; margin: 0.4rem 0; }
   .howto { margin-top: 1.2rem; font-size: 0.85rem; }
-  .howto.manual { margin: 0.4rem 0 0.9rem; }
-  .howto.manual .grid { margin-top: 0.6rem; }
+  .howto .grid { margin-top: 0.6rem; }
   .howto summary { cursor: pointer; color: var(--text); }
   .howto ol { margin: 0.6rem 0 0 1.2rem; display: flex; flex-direction: column; gap: 0.5rem; }
   .howto code {

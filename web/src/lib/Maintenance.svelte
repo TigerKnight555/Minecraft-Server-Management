@@ -82,7 +82,7 @@
 </form>
 
 {#if windows.length > 0}
-  <table class="rt-table">
+  <table class="rt-table stack">
     <thead><tr><th>Name</th><th>Von</th><th>Bis</th><th>Status</th><th></th></tr></thead>
     <tbody>
       {#each windows as w (w.id)}
@@ -115,10 +115,12 @@
     background: #0a0e12; border-radius: 6px; padding: 0.8rem; margin-bottom: 1rem;
   }
   .routine-form label {
+    max-width: 100%;
     display: flex; flex-direction: column; gap: 0.25rem;
     font-size: 0.75rem; color: var(--text-dim);
   }
   .routine-form input {
+    max-width: 100%;
     background: var(--panel); border: 1px solid var(--panel-border);
     border-radius: 5px; color: var(--text); padding: 0.4rem 0.6rem; font-size: 0.85rem;
   }

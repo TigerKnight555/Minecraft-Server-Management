@@ -3,7 +3,7 @@
   import {
     connect, connected, containers, stats, host, mc, wan,
     authRequired, authenticated, checkAuth, logout, versionWatch,
-    startVersionUpgrade, versionUpgradeStatus,
+    startVersionUpgrade, versionUpgradeStatus, unsavedSettings,
   } from './lib/stream.js'
   import Chart from './lib/Chart.svelte'
   import LogViewer from './lib/LogViewer.svelte'
@@ -18,6 +18,10 @@
 
   let authChecked = $state(false)
   let tab = $state('dashboard')
+  function go(t) {
+    if (t !== tab && $unsavedSettings && !confirm('Einstellungen sind noch nicht gespeichert. Trotzdem verlassen?')) return
+    tab = t
+  }
   const basepackLine = (w) => {
     const b = w.basepack
     if (b.error) return `${b.name}: konnte nicht geprüft werden`
@@ -137,12 +141,12 @@
     <h1>MSM</h1>
     <span class="sub">Minecraft Server Management</span>
     <nav class="tabs">
-      <button class={tab === 'dashboard' ? 'active' : ''} onclick={() => (tab = 'dashboard')}>Dashboard</button>
-      <button class={tab === 'perf' ? 'active' : ''} onclick={() => (tab = 'perf')}>Leistung</button>
-      <button class={tab === 'mods' ? 'active' : ''} onclick={() => (tab = 'mods')}>Mods</button>
-      <button class={tab === 'routines' ? 'active' : ''} onclick={() => (tab = 'routines')}>Routinen</button>
-      <button class={tab === 'audit' ? 'active' : ''} onclick={() => (tab = 'audit')}>Audit</button>
-      <button class={tab === 'settings' ? 'active' : ''} onclick={() => (tab = 'settings')}>Einstellungen</button>
+      <button class={tab === 'dashboard' ? 'active' : ''} onclick={() => go('dashboard')}>Dashboard</button>
+      <button class={tab === 'perf' ? 'active' : ''} onclick={() => go('perf')}>Leistung</button>
+      <button class={tab === 'mods' ? 'active' : ''} onclick={() => go('mods')}>Mods</button>
+      <button class={tab === 'routines' ? 'active' : ''} onclick={() => go('routines')}>Routinen</button>
+      <button class={tab === 'audit' ? 'active' : ''} onclick={() => go('audit')}>Audit</button>
+      <button class={tab === 'settings' ? 'active' : ''} onclick={() => go('settings')}>Einstellungen</button>
     </nav>
     <span class="conn-status {$connected ? 'live' : 'dead'}">
       {$connected ? 'live' : 'getrennt'}
