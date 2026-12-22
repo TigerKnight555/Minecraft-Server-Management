@@ -49,7 +49,7 @@ stehen direkt dort.**
 | restic-Passwort | install.sh (generiert) | **in den Passwort-Manager!** Ohne = Backups unlesbar |
 | `DOCKER_GID`, `MC_GID`, Signal-Pfad | install.sh | vollautomatisch |
 | Discord-Webhook | Dashboard → Einstellungen | Discord-Channel → ⚙️ → Integrationen → Webhooks |
-| Dropbox App-Key/Secret/Refresh-Token | Dashboard → Einstellungen | Anleitung aufklappbar direkt im Tab |
+| Dropbox-Zugang | Dashboard → Einstellungen | „Mit Dropbox verbinden" führt durch; nur der App-Key ist einmalig nötig |
 | GitHub-Token (`MSM_GITHUB_TOKEN`) | `.env`, nur bei privatem Fork | github.com → Settings → Developer settings → Tokens |
 
 Manuelle Installation ohne Skript: `.env.example` nach `.env` kopieren und

@@ -18,6 +18,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/backup"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/basepack"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/collector"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/dropbox"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modpack"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mods"
@@ -46,6 +47,7 @@ type Server struct {
 	packs             *packpub.Publisher
 	modpack           *modpack.Channel
 	dropboxCheck      func(ctx context.Context) (string, error) // nil = kein Dropbox-Test
+	dropboxExchange   func(ctx context.Context, key, verifier, code string) (dropbox.Linked, error)
 	upgrader          *upgrade.Orchestrator
 	upgradeActive     func() bool                                                    // Ein-Klick-MC-Update läuft? (nil = nie)
 	publishPack       func(ctx context.Context, channels []string, force bool) error // Client-Paket-Versand inkl. Zustands-Pflege
@@ -81,6 +83,7 @@ type Deps struct {
 	Packs             *packpub.Publisher
 	Modpack           *modpack.Channel
 	DropboxCheck      func(ctx context.Context) (string, error) // dropbox.Client.Check
+	DropboxExchange   func(ctx context.Context, key, verifier, code string) (dropbox.Linked, error) // dropbox.Client.Exchange
 	Upgrader          *upgrade.Orchestrator
 	PublishPack       func(ctx context.Context, channels []string, force bool) error // Paket-Versand inkl. Zustands-Pflege
 	Settings          *settings.Store
@@ -125,6 +128,7 @@ func New(d Deps) *Server {
 		packs:             d.Packs,
 		modpack:           d.Modpack,
 		dropboxCheck:      d.DropboxCheck,
+		dropboxExchange:   d.DropboxExchange,
 		upgrader:          d.Upgrader,
 		publishPack:       d.PublishPack,
 		settings:          d.Settings,
@@ -212,6 +216,10 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /api/settings/discord/test", s.handleTestDiscord)
 		if s.dropboxCheck != nil {
 			mux.HandleFunc("POST /api/settings/dropbox/test", s.handleDropboxTest)
+		}
+		if s.dropboxExchange != nil {
+			mux.HandleFunc("POST /api/settings/dropbox/start", s.handleDropboxStart)
+			mux.HandleFunc("POST /api/settings/dropbox/connect", s.handleDropboxConnect)
 		}
 	}
 	if s.modpack != nil {
