@@ -98,7 +98,8 @@ Homeserver getestet.
   unerwartetem Ausfall, Internet-Überwachung mit Entprellung,
   Schwellwerte für Festplatte und RAM
 - **Selbst-Update:** MSM prüft auf neue Release-Tags und aktualisiert sich
-  auf Klick aus dem Dashboard
+  auf Klick aus dem Dashboard; startet die neue Version nicht sauber, kommt
+  die vorherige von selbst zurück
 
 Sicherheitsmodell: MSM selbst hat keine Rechte auf dem Host. Der
 Docker-Zugriff läuft über einen Socket-Proxy, der nur Lesen sowie
