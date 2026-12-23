@@ -98,7 +98,7 @@
           <p>Alle bekannten Spieler stehen auf der Whitelist.</p>
         {/if}
         {#if st.unnamed}<p class="dim">{st.unnamed === 1 ? 'Von einem weiteren früheren Spieler' : `Von ${st.unnamed} weiteren früheren Spielern`} kennt der Server den Namen nicht mehr. Bei Bedarf bitte von Hand eintragen.</p>{/if}
-        <p class="dim">Wer gerade spielt, fliegt dadurch nicht raus.</p>
+        <p class="dim">Wer gerade spielt, bleibt drin, außer in der server.properties steht enforce-whitelist=true.</p>
         <div class="foot">
           {#if st.missing.length}
             <button class="btn accent" onclick={() => enable(st.missing)} disabled={locked}>Alle eintragen + einschalten</button>
