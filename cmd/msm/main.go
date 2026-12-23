@@ -73,6 +73,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/netcheck"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/notify"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/packpub"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/players"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/scheduler"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/selfupdate"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/settings"
@@ -277,6 +278,7 @@ func main() {
 			os.Exit(1)
 		}
 		mcDataDir = dir
+		rcon.(*mock.RCON).DataDir = dir
 	}
 
 	// Host-Reboot (Phase 4.5): Signaldatei für den systemd-Watcher auf dem
@@ -705,6 +707,7 @@ func main() {
 			RestoreTest:    restoreTest,
 			World:          world,
 			ServerSettings: serverSettings,
+			Players:        &players.Service{DataDir: mcDataDir, Exec: rcon.Exec},
 			Second:         second,
 			SelfBackup:     selfBackup,
 			MCDataDir:      mcDataDir,
