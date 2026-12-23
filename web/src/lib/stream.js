@@ -305,6 +305,12 @@ export const getSettings = () => apiFetch('/api/settings')
 export const saveSettings = (s) => apiFetch('/api/settings', { method: 'PUT', body: JSON.stringify(s) })
 export const testDiscord = (target) => apiFetch('/api/settings/discord/test' + (target ? `?target=${target}` : ''), { method: 'POST' })
 
+// --- Server-Einstellungen (Minecraft) ---
+export const serverSettings = () => apiFetch('/api/server-settings')
+export const serverSettingsProgress = () => apiFetch('/api/server-settings?progress=1')
+export const setServerLive = (id, value) => apiFetch('/api/server-settings/live', { method: 'PUT', body: JSON.stringify({ id, value }) })
+export const saveServerProps = (values) => apiFetch('/api/server-settings/props', { method: 'POST', body: JSON.stringify({ values }) })
+
 // --- MSM-Selbst-Update ---
 export const selfUpdateStatus = (check) => apiFetch(`/api/system/update${check ? '?check=1' : ''}`)
 export const selfUpdateApply = (tag) =>

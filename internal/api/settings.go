@@ -316,8 +316,8 @@ func (s *Server) handleSelfUpdateApply(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	if s.world.Active() {
-		httpError(w, http.StatusConflict, "die Welt wird gerade zurückgesetzt — bitte danach aktualisieren")
+	if busy := s.serverRebuilt(); busy != "" {
+		httpError(w, http.StatusConflict, busy+" — bitte danach aktualisieren")
 		return
 	}
 	if err := s.selfupdate.Apply(r.Context(), req.Tag); err != nil {

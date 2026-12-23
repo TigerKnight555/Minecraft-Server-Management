@@ -57,8 +57,8 @@ func TestSnapshotEndpoint(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&snap); err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.Containers) != 5 {
-		t.Errorf("containers = %d, want 5 (inkl. mc-backup und mc-backup2)", len(snap.Containers))
+	if len(snap.Containers) != 6 {
+		t.Errorf("containers = %d, want 6 (inkl. mc-backup, mc-backup2 und mc-restore)", len(snap.Containers))
 	}
 	if !snap.MC.Online {
 		t.Error("MC.Online = false, want true (mock)")

@@ -41,6 +41,7 @@ func (d *Docker) ListContainers(context.Context) ([]collector.Container, error) 
 		{ID: "cccc000000000000", Name: "msm", Image: "msm:dev", State: "running", Status: "Up 10 minutes"},
 		{ID: "eeee000000000000", Name: "mc-backup2", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
 		{ID: "dddd000000000000", Name: "mc-backup", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
+		{ID: "mc-restore", Name: "mc-restore", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
 	}, nil
 }
 
@@ -56,7 +57,7 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 				running = a != "stop:"+id
 			}
 		}
-		return collector.ContainerDetail{Running: running, StartedAt: d.start}, nil
+		return collector.ContainerDetail{Running: running, StartedAt: d.start, Env: []string{"VIEW_DISTANCE=10"}}, nil
 	}
 	for i := len(d.Actions) - 1; i >= 0; i-- {
 		if d.Actions[i] == "start:"+id {
@@ -74,6 +75,9 @@ func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
 		// Restore-Test: legt wie der echte Container den Testordner an
 		job := d.JobDir
 		script, _ := os.ReadFile(filepath.Join(job, "run.sh"))
+		if handled, err := d.propsJob(string(script)); handled {
+			return fakeRestoreLog(), err
+		}
 		if handled, err := d.worldJob(string(script)); handled {
 			return fakeRestoreLog(), err
 		}
@@ -88,6 +92,36 @@ func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
 		return fakeRestoreLog(), nil
 	}
 	return "processed 1234 files, 5.6 GiB in 0:42\nAdded to the repository: 120 MiB\nsnapshot ab12cd34 saved\nmsm-sicherung: 0\n", nil
+}
+
+// propsJob spielt die Skripte von mcsettings nach.
+func (d *Docker) propsJob(script string) (bool, error) {
+	if !strings.Contains(script, "server.properties") {
+		return false, nil
+	}
+	file, prev := filepath.Join(d.JobDir, "data", "server.properties"), filepath.Join(d.JobDir, "server.properties.vorher")
+	if strings.Contains(script, "cat /data/.msm-restore/server.properties.vorher") {
+		return true, os.Rename(prev, file)
+	}
+	old, err := os.ReadFile(file)
+	if err != nil {
+		return true, err
+	}
+	patch, err := os.ReadFile(filepath.Join(d.JobDir, "server-einstellungen.txt"))
+	if err != nil {
+		return true, err
+	}
+	lines := strings.Split(strings.TrimSpace(string(patch)), "\n")
+	for _, l := range strings.Split(strings.TrimSpace(string(old)), "\n") {
+		k, _, _ := strings.Cut(l, "=")
+		if !strings.Contains("\n"+string(patch), "\n"+k+"=") {
+			lines = append(lines, l)
+		}
+	}
+	if err := os.WriteFile(prev, old, 0o644); err != nil {
+		return true, err
+	}
+	return true, os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 }
 
 // worldJob spielt die Skripte von backup.World mit echten Ordnern nach.
@@ -224,16 +258,22 @@ func (m *MC) Status(context.Context) (collector.MCStatus, error) {
 }
 
 type RCON struct {
+	rules   map[string]string
 	mu      sync.Mutex
 	history []string
 }
 
-func NewRCON() *RCON { return &RCON{} }
+func NewRCON() *RCON {
+	return &RCON{rules: map[string]string{"difficulty": "easy", "players_sleeping_percentage": "100"}}
+}
 
 func (r *RCON) Exec(_ context.Context, command string) (string, error) {
 	r.mu.Lock()
 	r.history = append(r.history, command)
 	r.mu.Unlock()
+	if out, ok := r.setting(command); ok {
+		return out, nil
+	}
 	switch {
 	case command == "list":
 		return "There are 2 of a max of 20 players online: Steve, Alex", nil
@@ -243,6 +283,32 @@ func (r *RCON) Exec(_ context.Context, command string) (string, error) {
 	default:
 		return "Executed: " + command, nil
 	}
+}
+
+// setting spielt /difficulty und /gamerule von Minecraft 26.3 nach.
+func (r *RCON) setting(command string) (string, bool) {
+	f := strings.Fields(command)
+	if len(f) == 0 || f[0] != "difficulty" && (f[0] != "gamerule" || len(f) < 2) {
+		return "", false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if f[0] == "difficulty" {
+		if len(f) > 1 {
+			r.rules["difficulty"] = f[1]
+			return "The difficulty has been set to " + f[1], true
+		}
+		return "The difficulty is " + r.rules["difficulty"], true
+	}
+	name, now := strings.TrimPrefix(f[1], "minecraft:"), "currently"
+	if len(f) > 2 {
+		r.rules[name], now = f[2], "now"
+	}
+	v := r.rules[name]
+	if v == "" {
+		v = "true"
+	}
+	return "Game rule " + name + " is " + now + " set to " + v, true
 }
 
 // Commands returns all commands executed so far (for tests).
@@ -469,6 +535,10 @@ func CreateFakeWorld(base string) (string, error) {
 	}
 	data, err := json.Marshal(cache)
 	if err != nil {
+		return "", err
+	}
+	props := "#Minecraft server properties\ndifficulty=easy\nmax-players=20\nmotd=Willkommen bei \\u00A7aMSM\nview-distance=10\nsimulation-distance=10\n"
+	if err := os.WriteFile(filepath.Join(dataDir, "server.properties"), []byte(props), 0o644); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(dataDir, "usercache.json"), data, 0o644); err != nil {

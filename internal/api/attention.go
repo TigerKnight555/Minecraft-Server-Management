@@ -87,7 +87,9 @@ func (s *Server) attentionRunning(ctx context.Context, now time.Time, add addFun
 	if s.sched != nil {
 		if name := s.sched.Busy(); name != "" {
 			planned = true
-			if s.world.Active() {
+			if s.serverSettings.Active() {
+				add(levelBusy, "server.settings", "server", "Server-Einstellungen werden geändert", s.serverSettings.Progress().Step)
+			} else if s.world.Active() {
 				add(levelBusy, "world", "backups", "Die Welt wird zurückgesetzt", s.world.Status().Step)
 			} else {
 				add(levelBusy, "routine", "routines", "„"+name+"“ läuft gerade", "")
@@ -213,6 +215,11 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 			case last.State == backup.StateBlocked && s.settings != nil && s.settings.RestoreTest():
 				add(levelWarn, "restoretest.blocked", "backups", "Restore-Test nicht möglich", last.Message)
 			}
+		}
+	}
+	if s.serverSettings != nil && !s.serverSettings.Active() {
+		if last := s.serverSettings.Progress().Last; last != nil && !last.OK && now.Sub(last.Time) < 24*time.Hour {
+			add(levelWarn, "server.settings.failed", "server", "Server-Einstellungen nicht übernommen", last.Message)
 		}
 	}
 	if s.world != nil && !s.world.Active() {

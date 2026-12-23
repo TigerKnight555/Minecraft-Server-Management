@@ -71,8 +71,8 @@ func (s *Server) handleContainerAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ein Start mitten im Tausch ließe Minecraft in halbe Ordner schreiben
-	if name == s.mcContainer && s.world.Active() {
-		httpError(w, http.StatusConflict, "die Welt wird gerade zurückgesetzt — bitte warten, bis das fertig ist")
+	if busy := s.serverRebuilt(); busy != "" && name == s.mcContainer {
+		httpError(w, http.StatusConflict, busy+" — bitte warten, bis das fertig ist")
 		return
 	}
 

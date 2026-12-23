@@ -20,6 +20,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/collector"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/dropbox"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mcsettings"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modpack"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mods"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/packpub"
@@ -45,6 +46,7 @@ type Server struct {
 	restoreTest       *backup.Tester
 	selfBackup        *backup.Self
 	world             *backup.World
+	serverSettings    *mcsettings.Service
 	second            *backup.Second
 	mcDataDir         string      // read-only mount of the MC data dir ("" = feature off)
 	maintActive       func() bool // Wartungsfenster gerade aktiv?
@@ -84,12 +86,13 @@ type Deps struct {
 	Basepack          *basepack.Service
 	Watcher           *mods.Watcher
 	Restore           *backup.Restore
-	RestoreTest       *backup.Tester // monatlicher Restore-Test (nil = aus)
-	Second            *backup.Second // zweites Backup-Ziel (nil = aus)
-	World             *backup.World  // ganze Welt zurücksetzen (nil = aus)
-	SelfBackup        *backup.Self   // Sicherung der MSM-Daten (nil = aus)
-	MCDataDir         string         // read-only MC data dir for the player list
-	MaintActive       func() bool    // maintenance.Manager.Active
+	RestoreTest       *backup.Tester      // monatlicher Restore-Test (nil = aus)
+	Second            *backup.Second      // zweites Backup-Ziel (nil = aus)
+	World             *backup.World       // ganze Welt zurücksetzen (nil = aus)
+	ServerSettings    *mcsettings.Service // Schwierigkeit, Spielregeln, server.properties (nil = aus)
+	SelfBackup        *backup.Self        // Sicherung der MSM-Daten (nil = aus)
+	MCDataDir         string              // read-only MC data dir for the player list
+	MaintActive       func() bool         // maintenance.Manager.Active
 	Packs             *packpub.Publisher
 	Modpack           *modpack.Channel
 	DropboxCheck      func(ctx context.Context) (string, error)                                     // dropbox.Client.Check
@@ -138,6 +141,7 @@ func New(d Deps) *Server {
 		restoreTest:       d.RestoreTest,
 		selfBackup:        d.SelfBackup,
 		world:             d.World,
+		serverSettings:    d.ServerSettings,
 		second:            d.Second,
 		mcDataDir:         d.MCDataDir,
 		maintActive:       d.MaintActive,
@@ -230,6 +234,11 @@ func (s *Server) Handler() http.Handler {
 	if s.second != nil {
 		mux.HandleFunc("GET /api/backup/second", s.handleSecondStatus)
 		mux.HandleFunc("POST /api/backup/second", s.handleSecondStart)
+	}
+	if s.serverSettings != nil {
+		mux.HandleFunc("GET /api/server-settings", s.handleServerSettings)
+		mux.HandleFunc("PUT /api/server-settings/live", s.handleServerLive)
+		mux.HandleFunc("POST /api/server-settings/props", s.handleServerProps)
 	}
 	if s.world != nil {
 		mux.HandleFunc("GET /api/backup/world", s.handleWorldStatus)
