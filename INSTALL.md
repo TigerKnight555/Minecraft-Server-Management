@@ -246,9 +246,10 @@ landet in Discord).
 bash diagnose.sh
 ```
 
-Sammelt alles Relevante (Git-Stand, Konfiguration mit **maskierten**
-Secrets, Container-Status, Logs, Backup-Status) — die Ausgabe ist gefahrlos
-teilbar, z. B. in einem GitHub-Issue.
+Sammelt alles Relevante (Git-Stand, Konfiguration, Container-Status, Logs,
+Backup-Status). Zugangsdaten werden verdeckt: Aus der `.env` erscheinen nur
+Werte, die sicher kein Geheimnis sind. Vor dem Teilen trotzdem kurz
+durchsehen, denn Logs können Spielernamen und Adressen enthalten.
 
 Häufige Stolperfallen:
 
