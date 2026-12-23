@@ -1,26 +1,44 @@
 #!/bin/bash
 # MSM-Diagnose: sammelt alles Relevante für die Fehlersuche.
-# Secrets (Passwörter, Hashes) werden maskiert — Ausgabe kann gefahrlos
-# geteilt werden. Aufruf im Repo-Verzeichnis: bash diagnose.sh
+# Zugangsdaten werden verdeckt. Vor dem Weitergeben trotzdem kurz durchsehen:
+# Logs können Spielernamen und Adressen enthalten.
+# Aufruf im Repo-Verzeichnis: bash diagnose.sh
+# Test: bash scripts/test-diagnose.sh
 
 section() { echo; echo "===== $1 ====="; }
 
 mask() {
-  # maskiert Passwort-/Hash-/Webhook-Werte: leer -> (LEER), sonst (GESETZT, n Zeichen)
-  awk -F'=' '{
-    if ($1 ~ /(RCON_PASSWORD|PASSWORD_HASH|RESTIC_PASSWORD|DISCORD_WEBHOOK.*|DISCORD_WEBHOOKS)$/) {
-      v = substr($0, length($1) + 2);
-      if (length(v) == 0) print $1 "=(LEER)";
-      else print $1 "=(GESETZT, " length(v) " Zeichen)";
-    } else print $0;
+  # Zeigt nur Werte, die sicher kein Geheimnis sind. Alles andere wird zu
+  # (LEER) oder (GESETZT, n Zeichen) — auch Variablen, die später dazukommen.
+  awk '{
+    line = $0
+    sub(/\r$/, "", line)
+    sub(/^[ \t]*(export[ \t]+)?/, "", line)
+    i = index(line, "=")
+    name = substr(line, 1, i - 1)
+    sub(/[ \t]+$/, "", name)
+    # z. B. Folgezeile eines mehrzeiligen Werts
+    if (i == 0 || name !~ /^[A-Z][A-Z0-9_]*$/) { print "(Zeile verdeckt)"; next }
+    v = substr(line, i + 1)
+    if (v == "") print name "=(LEER)"
+    else if (name ~ /^(TZ|DOCKER_GID|MC_(VERSION|DATA_PATH|CLIENT_PACK_PATH|GID)|MSM_(QUERY_ADDR|RCON_ADDR|BIND_ADDR|NAS_PATH|BACKUP2_PATH|PING_TARGETS|MANAGED_CONTAINERS|BACKUP_CONTAINER|HOST_SIGNAL_PATH|MODRINTH_PROJECT)|TYPE|VERSION|JAVA_VERSION|(INIT_|MAX_)?MEMORY|ENABLE_(QUERY|RCON)|(QUERY|RCON)_PORT|RESTIC_(FROM_)?REPOSITORY|RESTIC_CACHE_DIR)$/) print name "=" v
+    else print name "=(GESETZT, " length(v) " Zeichen)"
   }'
 }
 
+clean() {
+  # Sicherheitsnetz für Logs und Fehlermeldungen: Webhook-Adressen und
+  # Zugangsdaten in URLs (https://name:passwort@host)
+  sed -E -e 's#(/api/webhooks/)[^[:space:]"]+#\1(verdeckt)#g' \
+    -e 's#://[^/@[:space:]"]+@#://(verdeckt)@#g'
+}
+
+{
 section "Git-Stand"
 git log --oneline -3 2>&1
 git status --short 2>&1
 
-section ".env (Secrets maskiert)"
+section ".env (Zugangsdaten verdeckt)"
 if [ -f .env ]; then
   grep -v '^\s*#' .env | grep -v '^\s*$' | mask
 else
@@ -99,3 +117,4 @@ docker stats --no-stream msm msm-socket-proxy 2>&1
 
 echo
 echo "===== Ende Diagnose ====="
+} 2>&1 | clean
