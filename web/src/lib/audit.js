@@ -9,7 +9,7 @@ export const GROUPS = [
   ['settings', 'Einstellungen'],
 ]
 const PREFIX = {
-  container: 'server', rcon: 'server', version: 'server', 'version-watch': 'server', system: 'server',
+  container: 'server', rcon: 'server', version: 'server', 'version-watch': 'server', system: 'server', server: 'server',
   mods: 'mods', basepack: 'mods', backup: 'backup', routine: 'routine', maintenance: 'routine', settings: 'settings',
 }
 
@@ -29,6 +29,8 @@ const profiles = (s = '') => s.replace(/[[\]]/g, '').split(' ').filter(Boolean).
 const count = (n, one, many) => (n === '1' ? `1 ${one}` : `${n} ${many}`)
 const files = (added = '') => [...new Set(added.match(/[^\s[\]:]+\.jar/g) ?? [])].join(', ')
 
+const VALUE = { true: 'an', false: 'aus', peaceful: 'Friedlich', easy: 'Einfach', normal: 'Normal', hard: 'Schwer' }
+
 // Aktion → [Satz, Zusatz]; d = Details als Text, p = als Paare
 const TEXT = {
   'container.start': (d, p) => [`${p.container} gestartet`],
@@ -41,6 +43,11 @@ const TEXT = {
   'version.upgrade': (d, p) => [`Minecraft-Update auf ${p.ziel} gestartet`],
   'version-watch.check': (d) => ['Nach Minecraft-Updates gesucht', d && `Ziel: ${d}`],
   'system.selfupdate': (d, p) => [`MSM-Update auf ${p.tag} gestartet`],
+  'server.live': (d) => {
+    const [label, value] = d.split(/: (?=[^:]*$)/)
+    return [`${label} geändert`, VALUE[value] ?? value]
+  },
+  'server.props': (d) => ['Server-Einstellungen geändert, mit Neustart', d],
   'mods.check': (d) => [`Mod-Updates gesucht: ${profile(d)}`],
   'mods.stage': (d, p) => [`${count(p.count, 'Mod-Update', 'Mod-Updates')} vorgemerkt: ${profile(p.profile)}`],
   'mods.apply': (d, p) => (p.count

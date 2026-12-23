@@ -63,6 +63,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/maintenance"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mcquery"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mcrcon"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mcsettings"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mcstatus"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mock"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modnews"
@@ -551,6 +552,7 @@ func main() {
 	}
 	// Ganze Welt auf ein Backup zurücksetzen
 	var world *backup.World
+	var serverSettings *mcsettings.Service
 	if bd, ok := docker.(backup.Docker); ok && restore != nil {
 		world = &backup.World{
 			Restore: restore, Bus: bus, Log: log, Get: kvGet, Set: kvSet,
@@ -572,6 +574,9 @@ func main() {
 			WarnMinutes: 5, WarnStep: time.Minute, PollStep: 5 * time.Second, OnlineTimeout: 20 * time.Minute,
 		}
 		go world.Resume(ctx)
+		serverSettings = &mcsettings.Service{World: world, Exec: rcon.Exec, Bus: bus, Log: log, Get: kvGet, Set: kvSet}
+		go serverSettings.Resume(ctx)
+		go serverSettings.Watch(ctx)
 	}
 	if in, ok := docker.(interface {
 		InspectContainer(context.Context, string) (collector.ContainerDetail, error)
@@ -686,22 +691,23 @@ func main() {
 	srv := &http.Server{
 		Addr: *addr,
 		Handler: api.New(api.Deps{
-			Collector:   coll,
-			Docker:      docker,
-			Controller:  controller,
-			RCON:        rcon,
-			Store:       store,
-			Admin:       admin,
-			Scheduler:   sched,
-			Auth:        authmgr,
-			ModManager:  modmgr,
-			Watcher:     watcher,
-			Restore:     restore,
-			RestoreTest: restoreTest,
-			World:       world,
-			Second:      second,
-			SelfBackup:  selfBackup,
-			MCDataDir:   mcDataDir,
+			Collector:      coll,
+			Docker:         docker,
+			Controller:     controller,
+			RCON:           rcon,
+			Store:          store,
+			Admin:          admin,
+			Scheduler:      sched,
+			Auth:           authmgr,
+			ModManager:     modmgr,
+			Watcher:        watcher,
+			Restore:        restore,
+			RestoreTest:    restoreTest,
+			World:          world,
+			ServerSettings: serverSettings,
+			Second:         second,
+			SelfBackup:     selfBackup,
+			MCDataDir:      mcDataDir,
 			MaintActive: func() bool {
 				return maint != nil && maint.Active()
 			},
