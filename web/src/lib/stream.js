@@ -311,6 +311,10 @@ export const serverSettingsProgress = () => apiFetch('/api/server-settings?progr
 export const setServerLive = (id, value) => apiFetch('/api/server-settings/live', { method: 'PUT', body: JSON.stringify({ id, value }) })
 export const saveServerProps = (values) => apiFetch('/api/server-settings/props', { method: 'POST', body: JSON.stringify({ values }) })
 
+// --- Spieler ---
+export const listPlayers = () => apiFetch('/api/players')
+export const changePlayer = (action, body = {}) => apiFetch('/api/players', { method: 'POST', body: JSON.stringify({ action, ...body }) })
+
 // --- MSM-Selbst-Update ---
 export const selfUpdateStatus = (check) => apiFetch(`/api/system/update${check ? '?check=1' : ''}`)
 export const selfUpdateApply = (tag) =>

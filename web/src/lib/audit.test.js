@@ -14,6 +14,10 @@ test('übersetzt typische Einträge', () => {
   assert.equal(d('mods.apply', 'profile=server (angekündigter Neustart, 5 min)').detail, 'Neustart mit 5 Minuten Vorwarnung')
   assert.equal(d('backup.restore', 'spieler=Alex uuid=x backup=latest').text, 'Spielerstand von Alex zurückgesetzt')
   assert.deepEqual([d('server.live', 'Schwierigkeit: hard').text, d('server.live', 'Schwierigkeit: hard').detail], ['Schwierigkeit geändert', 'Schwer'])
+  const player = (x) => [d('player', x).text, d('player', x).detail]
+  assert.deepEqual(player('kick Steve: Grund: a=b'), ['Steve gekickt', 'Grund: a=b'])
+  assert.deepEqual(player('whitelist-on: Steve, Alex'), ['Whitelist eingeschaltet', 'Steve, Alex'])
+  assert.equal(player('whitelist-off')[0], 'Whitelist ausgeschaltet')
   assert.equal(d('settings.clientpack', 'autoversand=false').text, 'Client-Paket automatisch verschicken: aus')
 })
 

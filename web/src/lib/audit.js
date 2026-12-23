@@ -9,7 +9,7 @@ export const GROUPS = [
   ['settings', 'Einstellungen'],
 ]
 const PREFIX = {
-  container: 'server', rcon: 'server', version: 'server', 'version-watch': 'server', system: 'server', server: 'server',
+  container: 'server', rcon: 'server', version: 'server', 'version-watch': 'server', system: 'server', server: 'server', player: 'server',
   mods: 'mods', basepack: 'mods', backup: 'backup', routine: 'routine', maintenance: 'routine', settings: 'settings',
 }
 
@@ -31,6 +31,12 @@ const files = (added = '') => [...new Set(added.match(/[^\s[\]:]+\.jar/g) ?? [])
 
 const VALUE = { true: 'an', false: 'aus', peaceful: 'Friedlich', easy: 'Einfach', normal: 'Normal', hard: 'Schwer' }
 
+const PLAYER = {
+  'whitelist-on': 'Whitelist eingeschaltet', 'whitelist-off': 'Whitelist ausgeschaltet',
+  'whitelist-add': '% auf die Whitelist gesetzt', 'whitelist-remove': '% von der Whitelist genommen',
+  op: '% zum Operator gemacht', deop: '% ist kein Operator mehr', kick: '% gekickt', ban: '% gesperrt', pardon: '% entsperrt',
+}
+
 // Aktion → [Satz, Zusatz]; d = Details als Text, p = als Paare
 const TEXT = {
   'container.start': (d, p) => [`${p.container} gestartet`],
@@ -48,6 +54,10 @@ const TEXT = {
     return [`${label} geändert`, VALUE[value] ?? value]
   },
   'server.props': (d) => ['Server-Einstellungen geändert, mit Neustart', d],
+  player: (d) => {
+    const [, action, name, extra] = d.match(/^(\S+?)(?: ([^:]+))?(?:: (.*))?$/s) ?? []
+    return PLAYER[action] ? [PLAYER[action].replace('%', name), extra] : [d]
+  },
   'mods.check': (d) => [`Mod-Updates gesucht: ${profile(d)}`],
   'mods.stage': (d, p) => [`${count(p.count, 'Mod-Update', 'Mod-Updates')} vorgemerkt: ${profile(p.profile)}`],
   'mods.apply': (d, p) => (p.count

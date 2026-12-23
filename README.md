@@ -58,6 +58,8 @@ Homeserver getestet.
   angekündigte Neustarts mit Spieler-Countdown und RCON-Befehle; mit
   Bedingungen wie „überspringen, wenn Spieler online" oder „auf leeren
   Server warten"
+- **Spieler:** Whitelist, Operatoren, Kicken und Sperren im Dashboard. Vor dem
+  Einschalten der Whitelist zeigt MSM, wen sie aussperren würde.
 - **Server-Einstellungen:** Schwierigkeit und Spielregeln sofort ändern;
   Spielerzahl, Servertext, Sichtweite und weitere Werte mit angekündigtem
   Neustart. Startet Minecraft damit nicht, gelten wieder die alten Werte.

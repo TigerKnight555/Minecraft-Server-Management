@@ -17,6 +17,7 @@
   import Mods from './lib/Mods.svelte'
   import Settings from './lib/Settings.svelte'
   import ServerSettings from './lib/ServerSettings.svelte'
+  import Players from './lib/Players.svelte'
   import Perf from './lib/Perf.svelte'
 
   let authChecked = $state(false)
@@ -147,6 +148,7 @@
       <button class={tab === 'dashboard' ? 'active' : ''} onclick={() => go('dashboard')}>Dashboard</button>
       <button class={tab === 'perf' ? 'active' : ''} onclick={() => go('perf')}>Leistung</button>
       <button class={tab === 'server' ? 'active' : ''} onclick={() => go('server')}>Server</button>
+      <button class={tab === 'players' ? 'active' : ''} onclick={() => go('players')}>Spieler</button>
       <button class={tab === 'mods' ? 'active' : ''} onclick={() => go('mods')}>Mods</button>
       <button class={tab === 'routines' ? 'active' : ''} onclick={() => go('routines')}>Routinen</button>
       <button class={tab === 'backups' ? 'active' : ''} onclick={() => go('backups')}>Backups</button>
@@ -171,6 +173,8 @@
     <div class="panels"><Audit /></div>
   {:else if tab === 'server'}
     <div class="panels"><ServerSettings /></div>
+  {:else if tab === 'players'}
+    <div class="panels"><Players /></div>
   {:else if tab === 'mods'}
     <div class="panels"><Mods /></div>
   {:else if tab === 'settings'}

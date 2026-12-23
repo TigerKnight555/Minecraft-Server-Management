@@ -103,6 +103,10 @@ der hier angelegt wird. Werte, die in der `docker-compose.yml` für `mc-fabric`
 stehen (z. B. `VIEW_DISTANCE`), zeigt der Tab gesperrt an, weil Docker sie bei
 jedem Start neu setzt.
 
+**Spieler-Listen:** Wer Whitelist oder Operatoren über Variablen des
+Minecraft-Containers festlegt (`WHITELIST`, `OPS`), pflegt sie weiter dort:
+Das Image trägt sie bei jedem Start wieder ein.
+
 **Ganze Welt zurücksetzen:** Tab „Backups" → beim gewünschten Datum „Welt
 zurücksetzen". MSM holt die Welt aus dem Backup und prüft sie, während der
 Server weiterläuft. Erst dann werden Spieler gewarnt (5 Minuten, wenn jemand

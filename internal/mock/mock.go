@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"math"
 	"math/rand"
@@ -258,6 +259,8 @@ func (m *MC) Status(context.Context) (collector.MCStatus, error) {
 }
 
 type RCON struct {
+	DataDir string // hier liegen whitelist.json & Co. ("" = keine Listen)
+	kicked  map[string]bool
 	rules   map[string]string
 	mu      sync.Mutex
 	history []string
@@ -271,6 +274,9 @@ func (r *RCON) Exec(_ context.Context, command string) (string, error) {
 	r.mu.Lock()
 	r.history = append(r.history, command)
 	r.mu.Unlock()
+	if out, ok := r.players(command); ok {
+		return out, nil
+	}
 	if out, ok := r.setting(command); ok {
 		return out, nil
 	}
@@ -283,6 +289,84 @@ func (r *RCON) Exec(_ context.Context, command string) (string, error) {
 	default:
 		return "Executed: " + command, nil
 	}
+}
+
+// players spielt die Spielerbefehle nach (Antworten von Minecraft 26.3).
+func (r *RCON) players(command string) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.DataDir == "" {
+		return "", false
+	}
+	if command == "list" {
+		var on []string
+		for _, n := range []string{"Steve", "Alex"} {
+			if !r.kicked[n] {
+				on = append(on, n)
+			}
+		}
+		return fmt.Sprintf("There are %d of a max of 20 players online: %s", len(on), strings.Join(on, ", ")), true
+	}
+	if on := command == "whitelist on"; on || command == "whitelist off" {
+		path := filepath.Join(r.DataDir, "server.properties")
+		data, _ := os.ReadFile(path)
+		text := strings.ReplaceAll(string(data), fmt.Sprintf("white-list=%t\n", !on), "")
+		if !strings.Contains(text, "white-list=") {
+			text += fmt.Sprintf("white-list=%t\n", on)
+		}
+		os.WriteFile(path, []byte(text), 0o644)
+		return "Whitelist is now turned on/off", true
+	}
+	command = strings.Replace(command, "whitelist ", "whitelist-", 1)
+	f := strings.SplitN(command, " ", 3)
+	if len(f) < 2 {
+		return "", false
+	}
+	verb, name := f[0], f[1]
+	if verb == "kick" {
+		if r.kicked == nil {
+			r.kicked = map[string]bool{}
+		}
+		if r.kicked[name] || name != "Steve" && name != "Alex" {
+			return "No player was found", true
+		}
+		r.kicked[name] = true
+		return "Kicked " + name + ": Kicked by an operator", true
+	}
+	file, ok := map[string]string{"whitelist-add": "whitelist", "whitelist-remove": "whitelist", "op": "ops", "deop": "ops",
+		"ban": "banned-players", "pardon": "banned-players"}[verb]
+	if !ok {
+		return "", false
+	}
+	if strings.HasPrefix(name, "Gibtsnicht") {
+		return "That player does not exist", true
+	}
+	path := filepath.Join(r.DataDir, file+".json")
+	var list, keep []map[string]string
+	data, _ := os.ReadFile(path)
+	json.Unmarshal(data, &list)
+	for _, e := range list {
+		if !strings.EqualFold(e["name"], name) {
+			keep = append(keep, e)
+		}
+	}
+	if verb == "whitelist-add" || verb == "op" || verb == "ban" {
+		id, ok := map[string]string{"Steve": "069a79f4-44e9-4726-a5be-fca90e38aaf5", "Alex": "853c80ef-3c37-49fd-aa49-938b674adae6"}[name]
+		if !ok {
+			id = fmt.Sprintf("%08x-0000-4000-8000-000000000000", crc32.ChecksumIEEE([]byte(name)))
+		}
+		e := map[string]string{"uuid": id, "name": name}
+		if verb == "ban" {
+			e["reason"] = "Banned by an operator."
+			if len(f) == 3 {
+				e["reason"] = f[2]
+			}
+		}
+		keep = append(keep, e)
+	}
+	data, _ = json.Marshal(keep)
+	os.WriteFile(path, data, 0o644)
+	return "Done " + command, true
 }
 
 // setting spielt /difficulty und /gamerule von Minecraft 26.3 nach.

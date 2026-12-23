@@ -24,6 +24,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modpack"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mods"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/packpub"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/players"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/scheduler"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/selfupdate"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/settings"
@@ -47,6 +48,7 @@ type Server struct {
 	selfBackup        *backup.Self
 	world             *backup.World
 	serverSettings    *mcsettings.Service
+	players           *players.Service
 	second            *backup.Second
 	mcDataDir         string      // read-only mount of the MC data dir ("" = feature off)
 	maintActive       func() bool // Wartungsfenster gerade aktiv?
@@ -90,6 +92,7 @@ type Deps struct {
 	Second            *backup.Second      // zweites Backup-Ziel (nil = aus)
 	World             *backup.World       // ganze Welt zurücksetzen (nil = aus)
 	ServerSettings    *mcsettings.Service // Schwierigkeit, Spielregeln, server.properties (nil = aus)
+	Players           *players.Service    // Whitelist, Operatoren, Sperren (nil = aus)
 	SelfBackup        *backup.Self        // Sicherung der MSM-Daten (nil = aus)
 	MCDataDir         string              // read-only MC data dir for the player list
 	MaintActive       func() bool         // maintenance.Manager.Active
@@ -142,6 +145,7 @@ func New(d Deps) *Server {
 		selfBackup:        d.SelfBackup,
 		world:             d.World,
 		serverSettings:    d.ServerSettings,
+		players:           d.Players,
 		second:            d.Second,
 		mcDataDir:         d.MCDataDir,
 		maintActive:       d.MaintActive,
@@ -234,6 +238,10 @@ func (s *Server) Handler() http.Handler {
 	if s.second != nil {
 		mux.HandleFunc("GET /api/backup/second", s.handleSecondStatus)
 		mux.HandleFunc("POST /api/backup/second", s.handleSecondStart)
+	}
+	if s.players != nil {
+		mux.HandleFunc("GET /api/players", s.handlePlayers)
+		mux.HandleFunc("POST /api/players", s.handlePlayerChange)
 	}
 	if s.serverSettings != nil {
 		mux.HandleFunc("GET /api/server-settings", s.handleServerSettings)
