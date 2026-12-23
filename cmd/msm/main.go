@@ -282,6 +282,9 @@ func main() {
 		mcDataDir = dir
 		rcon.(*mock.RCON).DataDir = dir
 	}
+	loaderWatch := &modpack.LoaderWatch{DataDir: mcDataDir, Get: kvGet, Set: kvSet, Log: log,
+		Audit: func(action, detail string) error { return admin.Audit(ctx, action, detail) }}
+	coll.SetLoader(loaderWatch.Current)
 
 	// Host-Reboot (Phase 4.5): Signaldatei für den systemd-Watcher auf dem
 	// Host (deploy/host-watcher/) + Soll-Zustand-Abgleich nach jedem Start.

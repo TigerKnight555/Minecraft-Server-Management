@@ -65,6 +65,7 @@ type Collector struct {
 	// Persistenz würde jeder Check direkt nach dem Boot (MSM ist schneller
 	// oben als Minecraft) mit dieser alten Version laufen (Learning 21).
 	versionSet func(string)
+	loader     func() string // optional: installierter Fabric-Loader
 
 	pending   []Sample
 	pendingMu sync.Mutex
@@ -290,6 +291,13 @@ func (c *Collector) pollHost(ctx context.Context) {
 	)
 }
 
+// SetLoader hängt die Erkennung des Fabric-Loaders ein.
+func (c *Collector) SetLoader(f func() string) {
+	c.mu.Lock()
+	c.loader = f
+	c.mu.Unlock()
+}
+
 func (c *Collector) pollMC(ctx context.Context) {
 	s, err := c.mc.Status(ctx)
 	if err != nil {
@@ -297,6 +305,14 @@ func (c *Collector) pollMC(ctx context.Context) {
 		s = MCStatus{Time: time.Now(), Online: false}
 		if !isConnRefused(err) {
 			c.log.Warn("mc status failed", "err", err)
+		}
+	}
+	c.mu.RLock()
+	loader := c.loader
+	c.mu.RUnlock()
+	if loader != nil {
+		if l := loader(); l != "" {
+			s.Loader = l
 		}
 	}
 	c.mu.Lock()
