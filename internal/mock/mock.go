@@ -39,6 +39,7 @@ func (d *Docker) ListContainers(context.Context) ([]collector.Container, error) 
 		{ID: "aaaa000000000000", Name: "mc-fabric", Image: "itzg/minecraft-server", State: "running", Status: "Up 3 days"},
 		{ID: "bbbb000000000000", Name: "webseite", Image: "nginx:alpine", State: "running", Status: "Up 3 days (healthy)"},
 		{ID: "cccc000000000000", Name: "msm", Image: "msm:dev", State: "running", Status: "Up 10 minutes"},
+		{ID: "eeee000000000000", Name: "mc-backup2", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
 		{ID: "dddd000000000000", Name: "mc-backup", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
 	}, nil
 }
@@ -316,10 +317,13 @@ func (s *Store) Audit(_ context.Context, action, detail string) error {
 	return nil
 }
 
-func (s *Store) RecentAudit(_ context.Context, limit int) ([]storage.AuditEntry, error) {
+func (s *Store) RecentAudit(_ context.Context, before int64, limit int) ([]storage.AuditEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := append([]storage.AuditEntry(nil), s.AuditLog...)
+	if before > 0 { // IDs sind fortlaufend ab 1
+		out = out[:min(int(before-1), len(out))]
+	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}

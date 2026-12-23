@@ -237,6 +237,8 @@ type Net struct {
 	sample func() collector.WANSample
 	bus    *events.Bus
 
+	Limits func() Limits // einstellbare Schwellen; nil = die Felder unten
+
 	Interval   time.Duration
 	Sustain    int     // aufeinanderfolgende Messungen für Kippen
 	MaxRTTMs   float64 // Median-RTT-Schwelle
@@ -250,10 +252,11 @@ type Net struct {
 }
 
 func NewNet(sample func() collector.WANSample, bus *events.Bus) *Net {
+	def := DefaultLimits()
 	return &Net{
 		sample: sample, bus: bus,
 		Interval: 30 * time.Second, Sustain: 6, // ~3 min
-		MaxRTTMs: 80, MaxLossPct: 2,
+		MaxRTTMs: float64(def.RTTMs), MaxLossPct: float64(def.LossPct),
 	}
 }
 
@@ -278,7 +281,12 @@ func (n *Net) bad(s collector.WANSample) bool {
 	loss /= float64(len(s.Targets))
 	sort.Float64s(rtts)
 	median := rtts[len(rtts)/2]
-	return median > n.MaxRTTMs || loss > n.MaxLossPct
+	maxRTT, maxLoss := n.MaxRTTMs, n.MaxLossPct
+	if n.Limits != nil {
+		l := n.Limits()
+		maxRTT, maxLoss = float64(l.RTTMs), float64(l.LossPct)
+	}
+	return median > maxRTT || loss > maxLoss
 }
 
 func (n *Net) Run(ctx context.Context) {
@@ -329,17 +337,13 @@ func (n *Net) step(s collector.WANSample) {
 
 // ---- Ressourcen-Schwellwerte ------------------------------------------------
 
-// Grenzwerte in Prozent — gelten auch für „Was ist los?" im Dashboard.
-const (
-	DiskMaxPct = 90
-	MemMaxPct  = 95
-)
-
 // Resource warns once when disk or RAM cross their thresholds and arms
 // itself again after recovery (einfache Hysterese über Re-Arm-Marge).
 type Resource struct {
 	host func() collector.HostSample
 	bus  *events.Bus
+
+	Limits func() Limits // einstellbare Schwellen; nil = die Felder unten
 
 	Interval    time.Duration
 	DiskMaxPct  float64
@@ -350,9 +354,10 @@ type Resource struct {
 }
 
 func NewResource(host func() collector.HostSample, bus *events.Bus) *Resource {
+	def := DefaultLimits()
 	return &Resource{
 		host: host, bus: bus,
-		Interval: time.Minute, DiskMaxPct: DiskMaxPct, MemMaxPct: MemMaxPct, rearmMargin: 5,
+		Interval: time.Minute, DiskMaxPct: float64(def.DiskPct), MemMaxPct: float64(def.MemPct), rearmMargin: 5,
 	}
 }
 
@@ -370,6 +375,10 @@ func (r *Resource) Run(ctx context.Context) {
 }
 
 func (r *Resource) step(h collector.HostSample) {
+	if r.Limits != nil {
+		l := r.Limits()
+		r.DiskMaxPct, r.MemMaxPct = float64(l.DiskPct), float64(l.MemPct)
+	}
 	if h.DiskTotal > 0 {
 		pct := float64(h.DiskUsed) / float64(h.DiskTotal) * 100
 		switch {

@@ -43,7 +43,8 @@ type Runner struct {
 	Timeout  time.Duration
 	PollStep time.Duration
 
-	Self *Self // MSM-Daten mitsichern (nil = nur die Welt)
+	Self   *Self   // MSM-Daten mitsichern (nil = nur die Welt)
+	Second *Second // danach auf ein zweites Ziel kopieren (nil = nie)
 }
 
 func New(docker Docker, containers resolver, container string, log *slog.Logger) *Runner {
@@ -110,6 +111,7 @@ func (r *Runner) Run(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("backup fehlgeschlagen (exit %d nach %s): %s",
 			det.ExitCode, dur, tailSummary(logs, 400))
 	}
+	r.Second.AfterBackup(ctx)
 	return fmt.Sprintf("Backup ok in %s — %s", dur, resticSummary(logs)), nil
 }
 

@@ -60,6 +60,7 @@ func TestAdminDeliveryEndToEnd(t *testing.T) {
 	waitFor(t, func() bool { return ac.count() == 1 })
 	stop()
 	<-done
+	d.queue = nil // stop() kann die erste Zustellung vor ihrer Antwort abbrechen
 	// nachgeliefert: keine Zusammenfassung an den ersten (Spieler-)Webhook
 	d.enqueue(queued{hook: d.hooks()[1], ev: events.Event{Type: events.TypeRestoreTestFailed, Title: "geheim"}})
 	d.flushQueue(context.Background())

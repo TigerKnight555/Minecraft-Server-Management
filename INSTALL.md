@@ -122,8 +122,36 @@ den Backup-Container neu an (die Welt-Backups bleiben erhalten):
 docker compose --profile backup up -d --no-start mc-backup
 ```
 
+**Zweites Backup-Ziel (optional):** MSM kopiert das Archiv nach jedem
+gelungenen Backup auf ein weiteres Laufwerk, während Minecraft schon wieder
+läuft. Geht das NAS kaputt, bleibt diese Kopie. Es muss ein eigenes Gerät
+sein, z. B. eine USB-Platte unter `/mnt/mc-backups2` (am besten per fstab
+eingehängt, damit sie nach einem Neustart wieder da ist). In der `.env`
+eintragen:
+
+```sh
+MSM_BACKUP2_PATH=/mnt/mc-backups2
+```
+
+und den Container einmal anlegen:
+
+```sh
+docker compose --profile backup2 up -d --no-start mc-backup2
+```
+
+Danach im Tab „Backups" auf „Jetzt kopieren". Die erste Kopie überträgt das
+ganze Archiv und kann Stunden dauern. Ist das NAS weg, setze
+`MSM_NAS_PATH` in der `.env` auf den zweiten Pfad und führe aus:
+
+```sh
+docker compose --profile backup up -d --no-start mc-backup mc-restore
+```
+
+Dann stellt der Tab „Backups" aus der Kopie wieder her.
+
 **MSM zurückholen** (z. B. auf einem neuen Server, NAS eingehängt, Repo
-geklont): `bash scripts/restore-msm.sh /mnt/mc-backups`, danach
+geklont): `bash scripts/restore-msm.sh /mnt/mc-backups` (oder der Pfad der
+zweiten Kopie), danach
 `bash install.sh`. Dafür brauchst du das restic-Passwort aus dem
 Passwort-Manager. Die Welt holt das Skript nicht zurück.
 

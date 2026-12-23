@@ -6,6 +6,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/events"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modpack"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/notify"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/watchers"
 )
 
 // Keys im app_state (Werte sind Geheimnisse — nie im Klartext ausliefern!)
@@ -36,6 +38,9 @@ const (
 
 	// KeyRestoreTest: "off" = kein monatlicher Restore-Test; leer = an
 	KeyRestoreTest = "settings.backup.restoretest"
+
+	KeyLimits        = "settings.limits"         // watchers.Limits als JSON; leer = Standard
+	KeyDiscordRoutes = "settings.discord.routes" // Gruppe → Zustellung als JSON, nur Abweichungen
 )
 
 // Store liest/schreibt Einstellungen. get/set kommen aus SQLite (app_state);
@@ -146,6 +151,74 @@ func (s *Store) RestoreTest() bool { return s.value(KeyRestoreTest) != "off" }
 
 func (s *Store) SetRestoreTest(on bool) { s.setSwitch(KeyRestoreTest, on) }
 
+// Limits returns the warning thresholds (Standard, wo nichts gesetzt ist).
+func (s *Store) Limits() watchers.Limits {
+	l := watchers.DefaultLimits()
+	if json.Unmarshal([]byte(s.value(KeyLimits)), &l) != nil || l.Check() != nil {
+		return watchers.DefaultLimits()
+	}
+	return l
+}
+
+func (s *Store) SetLimits(l watchers.Limits) {
+	if l == watchers.DefaultLimits() {
+		s.Set(KeyLimits, "")
+		return
+	}
+	b, _ := json.Marshal(l)
+	s.Set(KeyLimits, string(b))
+}
+
+// DiscordRoutes returns the chosen route for every message group.
+func (s *Store) DiscordRoutes() map[string]string {
+	saved := map[string]string{}
+	json.Unmarshal([]byte(s.value(KeyDiscordRoutes)), &saved)
+	out := map[string]string{}
+	for _, g := range notify.Groups {
+		out[g.ID] = notify.RoutePlayers
+		if notify.ValidRoute(saved[g.ID]) {
+			out[g.ID] = saved[g.ID]
+		}
+	}
+	return out
+}
+
+func (s *Store) SetDiscordRoutes(routes map[string]string) {
+	keep := map[string]string{}
+	for id, r := range routes {
+		if r != notify.RoutePlayers {
+			keep[id] = r
+		}
+	}
+	if len(keep) == 0 {
+		s.Set(KeyDiscordRoutes, "")
+		return
+	}
+	b, _ := json.Marshal(keep)
+	s.Set(KeyDiscordRoutes, string(b))
+}
+
+// RouteFor returns the route of one event type.
+func (s *Store) RouteFor(eventType string) string {
+	return s.DiscordRoutes()[notify.GroupOf(eventType)]
+}
+
+// RouteGroup is one row of the routing table in the dashboard.
+type RouteGroup struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Route string `json:"route"`
+}
+
+func (s *Store) routeGroups() []RouteGroup {
+	routes := s.DiscordRoutes()
+	var out []RouteGroup
+	for _, g := range notify.Groups {
+		out = append(out, RouteGroup{g.ID, g.Label, routes[g.ID]})
+	}
+	return out
+}
+
 func (s *Store) setSwitch(key string, on bool) {
 	v := "off"
 	if on {
@@ -188,6 +261,10 @@ type View struct {
 
 	DiscordAdminWebhook Masked `json:"discordAdminWebhook"`
 	AdminChannel        bool   `json:"adminChannel"` // auch über die .env-Liste
+
+	DiscordRoutes []RouteGroup    `json:"discordRoutes"`
+	Limits        watchers.Limits `json:"limits"`
+	LimitDefaults watchers.Limits `json:"limitDefaults"`
 }
 
 func (s *Store) View() View {
@@ -207,6 +284,10 @@ func (s *Store) View() View {
 
 		DiscordAdminWebhook: s.masked(KeyDiscordAdmin, ""),
 		AdminChannel:        s.AdminChannel(),
+
+		DiscordRoutes: s.routeGroups(),
+		Limits:        s.Limits(),
+		LimitDefaults: watchers.DefaultLimits(),
 	}
 }
 

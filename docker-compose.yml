@@ -173,6 +173,57 @@ services:
         bind:
           propagation: rslave
 
+  # Zweites Backup-Ziel (optional): kopiert das Archiv vom NAS auf ein zweites
+  # Laufwerk. MSM startet ihn nach jedem gelungenen Backup, Minecraft läuft
+  # dabei schon wieder. Einmalig: MSM_BACKUP2_PATH in .env setzen, dann
+  #   docker compose --profile backup2 up -d --no-start mc-backup2
+  mc-backup2:
+    image: restic/restic:0.18.1
+    container_name: mc-backup2
+    profiles: ["backup2"]
+    restart: "no"
+    network_mode: bridge
+    cpu_shares: 128 # Minecraft hat Vorrang
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      # Ist das Laufwerk nicht eingehängt, ist /ziel nur ein Ordner auf der
+      # Systemplatte: die Kopie wäre wertlos und würde sie füllen. Deshalb muss
+      # das Ziel ein anderes Gerät sein als Serverdaten und NAS.
+      # copy --no-lock: darf das nächste Backup auf dem NAS nicht blockieren.
+      - |
+        echo "### msm-kopie-start"
+        ls /nas/restic /ziel >/dev/null 2>&1
+        [ "$$(stat -c %d /ziel/)" != "$$(stat -c %d /data/)" ] || { echo "msm-kopie: laufwerk"; exit 91; }
+        [ -f /nas/restic/config ] || { echo "msm-kopie: quelle"; exit 92; }
+        [ "$$(stat -c %d /ziel/)" != "$$(stat -c %d /nas/)" ] || { echo "msm-kopie: nas"; exit 93; }
+        if [ ! -f /ziel/restic/config ]; then
+          restic init --copy-chunker-params || exit 1
+        fi
+        restic unlock
+        nice -n 19 restic copy --no-lock \
+        && restic check --read-data-subset=5% \
+        && restic forget --host mc-fabric --host msm --group-by host --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+    environment:
+      RESTIC_REPOSITORY: /ziel/restic
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+      RESTIC_FROM_REPOSITORY: /nas/restic
+      RESTIC_FROM_PASSWORD: ${RESTIC_PASSWORD:-}
+      RESTIC_CACHE_DIR: /cache
+    volumes:
+      - ${MC_DATA_PATH:?MC_DATA_PATH in .env setzen}:/data:ro # nur für den Laufwerks-Vergleich
+      - restic-cache:/cache
+      - type: bind
+        source: ${MSM_NAS_PATH:-/mnt/mc-backups}
+        target: /nas
+        read_only: true
+        bind:
+          propagation: rslave
+      - type: bind
+        source: ${MSM_BACKUP2_PATH:-/mnt/mc-backups2}
+        target: /ziel
+        bind:
+          propagation: rslave
+
   # Einzeldatei-Restore (Phase 4.4): gleiches Muster wie mc-backup — MSM
   # schreibt das Job-Skript nach <MC_DATA_PATH>/.msm-restore/run.sh und
   # startet diesen Container. Anlegen zusammen mit mc-backup:

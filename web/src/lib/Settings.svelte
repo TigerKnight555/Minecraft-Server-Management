@@ -21,7 +21,7 @@
   const clean = (v) => (v ?? '').trim()
   const isDirty = (card) => CARDS[card].some((f) => clean(fields[f]) !== clean(saved[f]))
   let dirty = $derived({ discord: isDirty('discord'), dropbox: isDirty('dropbox'), modrinth: isDirty('modrinth') })
-  $effect(() => { unsavedSettings.set(dirty.discord || dirty.dropbox || dirty.modrinth) })
+  $effect(() => { unsavedSettings.set(dirty.discord || dirty.dropbox || dirty.modrinth || limitsDirty || routesDirty) })
   onDestroy(() => unsavedSettings.set(false))
 
   // nur die genannten Felder übernehmen — Eingaben in anderen Karten bleiben
@@ -33,6 +33,7 @@
   onMount(async () => {
     try {
       apply(await getSettings(), Object.values(CARDS).flat())
+      resetExtra()
     } catch (err) {
       loadError = err.message
     }
@@ -55,6 +56,39 @@
     apply(await saveSettings(Object.fromEntries(CARDS[card].map((f) => [f, clean(fields[f])]))), CARDS[card])
     return 'Gespeichert — wirkt sofort.'
   })
+  // Warnschwellen und Zustellung: eigene Karten mit Zahlen bzw. Auswahl
+  const LIMITS = [
+    ['disk', 'Festplatte belegt', '%', 50, 99],
+    ['mem', 'Arbeitsspeicher belegt', '%', 50, 99],
+    ['rtt', 'Ping ins Internet', 'ms', 20, 2000],
+    ['loss', 'Paketverlust', '%', 1, 50],
+    ['lags', 'Lags pro Stunde (nur im Dashboard)', '', 1, 100],
+  ]
+  let limits = $state({})
+  let routes = $state({})
+  const routesOf = (v) => Object.fromEntries((v?.discordRoutes ?? []).map((g) => [g.id, g.route]))
+  function resetExtra() {
+    limits = { ...view.limits }
+    routes = routesOf(view)
+  }
+  let limitsDirty = $derived(!!view && LIMITS.some(([k]) => limits[k] !== view.limits[k]))
+  let routesDirty = $derived(!!view && view.discordRoutes.some((g) => routes[g.id] !== g.route))
+  let limitsDefault = $derived(!!view && LIMITS.every(([k]) => limits[k] === view.limitDefaults[k]))
+
+  const saveLimits = () => act('limits', async () => {
+    const bad = LIMITS.find(([k, , , min, max]) => !Number.isInteger(limits[k]) || limits[k] < min || limits[k] > max)
+    if (bad) throw new Error(`${bad[1]}: bitte eine ganze Zahl von ${bad[3]} bis ${bad[4]} eintragen.`)
+    apply(await saveSettings({ limits: { ...limits } }), [])
+    limits = { ...view.limits }
+    return 'Gespeichert — wirkt sofort.'
+  })
+  const saveRoutes = () => act('routes', async () => {
+    const changed = view.discordRoutes.filter((g) => routes[g.id] !== g.route).map((g) => [g.id, routes[g.id]])
+    apply(await saveSettings({ discordRoutes: Object.fromEntries(changed) }), [])
+    routes = routesOf(view)
+    return 'Gespeichert — wirkt sofort.'
+  })
+
   const test = (card, fn) => act(card, async () => (await fn()).message)
 
   // Schalter speichert sofort; bei Fehler springt er zurück
@@ -168,7 +202,7 @@ ${upd.rollback ? 'Startet die neue Version nicht sauber, kommt die jetzige von s
       <label>Admin-Webhook-URL <span class="dim">(optional — {view.discordAdminWebhook?.set ? 'eingerichtet' : view.adminChannel ? 'kommt aus der .env' : 'nicht gesetzt'})</span>
         <input type="text" bind:value={fields.discordAdminWebhook} placeholder="https://discord.com/api/webhooks/…" /></label>
     </div>
-    <p class="dim">An den Admin-Webhook gehen Meldungen, die nur dich angehen, zurzeit der Restore-Test. Spieler bekommen sie nie. Nimm dafür einen Channel, den nur du siehst.</p>
+    <p class="dim">An den Admin-Webhook gehen Meldungen, die nur dich angehen, zum Beispiel ein gescheiterter Restore-Test. Spieler bekommen sie nie. Nimm dafür einen Channel, den nur du siehst.</p>
     <p class="dim">So bekommst du sie: Discord-Channel → ⚙️ → Integrationen → Webhooks → „Neuer Webhook" → URL kopieren.</p>
     {@render saveRow('discord')}
     <div class="row">
@@ -180,6 +214,30 @@ ${upd.rollback ? 'Startet die neue Version nicht sauber, kommt die jetzige von s
       {/if}
     </div>
     {@render result('discord')}
+    {#if view.discordWebhook?.set || view.adminChannel}
+      <details class="howto">
+        <summary>Welche Meldung geht wohin?</summary>
+        {#if !view.adminChannel}<p class="dim">„Nur Admin“ und „Beide“ gibt es, sobald ein Admin-Webhook gespeichert ist.</p>{/if}
+        <div class="routes">
+          {#each view.discordRoutes as g (g.id)}
+            <label>{g.label}
+              <select bind:value={routes[g.id]}>
+                <option value="players">Spieler</option>
+                <option value="admin" disabled={!view.adminChannel}>Nur Admin</option>
+                <option value="both" disabled={!view.adminChannel}>Beide</option>
+                <option value="off">Aus</option>
+              </select>
+            </label>
+          {/each}
+        </div>
+        <p class="dim">Restore-Test, MSM-Update und andere Technik-Meldungen bekommt immer nur der Admin.</p>
+        <div class="row">
+          <button class="btn accent" onclick={saveRoutes} disabled={!routesDirty || busy === 'routes'}>Auswahl speichern</button>
+          {#if routesDirty}<span class="unsaved">● nicht gespeichert</span>{/if}
+        </div>
+        {@render result('routes')}
+      </details>
+    {/if}
   </section>
 
   <section class="panel">
@@ -255,6 +313,24 @@ ${upd.rollback ? 'Startet die neue Version nicht sauber, kommt die jetzige von s
     </section>
 
     <section class="panel">
+      <h2>Warnungen</h2>
+      <p class="dim">Ab diesen Werten warnt MSM im Dashboard und in Discord.</p>
+      <div class="routes">
+        {#each LIMITS as [key, label, unit, min, max] (key)}
+          <label>{label}
+            <span class="num"><input type="number" {min} {max} step="1" bind:value={limits[key]} />{unit}</span>
+          </label>
+        {/each}
+      </div>
+      <div class="row">
+        <button class="btn accent" onclick={saveLimits} disabled={!limitsDirty || busy === 'limits'}>Speichern</button>
+        {#if !limitsDefault}<button class="btn" onclick={() => (limits = { ...view.limitDefaults })}>Standardwerte</button>{/if}
+        {#if limitsDirty}<span class="unsaved">● nicht gespeichert</span>{/if}
+      </div>
+      {@render result('limits')}
+    </section>
+
+    <section class="panel">
       <h2>MSM-Version {#if upd?.latest}{@render state(!upd.newer, 'aktuell', 'Update verfügbar')}{/if}</h2>
       {#if upd}
         <p class="dim">
@@ -313,6 +389,11 @@ ${upd.rollback ? 'Startet die neue Version nicht sauber, kommt die jetzige von s
     border-radius: 5px; color: var(--text); padding: 0.4rem 0.6rem; font-size: 0.85rem;
     font-family: ui-monospace, monospace;
   }
+  .routes { display: flex; flex-direction: column; gap: 0.45rem; margin: 0.6rem 0 0.8rem; max-width: 34rem; }
+  .routes label { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; font-size: 0.85rem; }
+  .num { display: flex; align-items: center; gap: 0.4rem; flex: none; width: 7.5rem; }
+  .num input { width: 5rem; }
+  .routes select { flex: none; }
   .btn {
     background: var(--panel-border); border: none; border-radius: 5px;
     color: var(--text); padding: 0.4rem 0.9rem; cursor: pointer; font-size: 0.8rem;

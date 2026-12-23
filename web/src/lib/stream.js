@@ -214,7 +214,7 @@ export const updateRoutine = (r) => apiFetch(`/api/routines/${r.id}`, { method: 
 export const deleteRoutine = (id) => apiFetch(`/api/routines/${id}`, { method: 'DELETE' })
 export const runRoutine = (id) => apiFetch(`/api/routines/${id}/run`, { method: 'POST' })
 export const recentRuns = () => apiFetch('/api/routine-runs')
-export const auditLog = () => apiFetch('/api/audit')
+export const auditLog = (before) => apiFetch('/api/audit' + (before ? `?before=${before}` : ''))
 
 // --- mods (Phase 3) ---
 export const listMods = (profile) => apiFetch(`/api/mods?profile=${encodeURIComponent(profile)}`)
@@ -233,6 +233,8 @@ export const versionWatchCheck = (version = '') =>
 export const restorePlayer = (uuid, snapshot) =>
   apiFetch('/api/backup/restore-player', { method: 'POST', body: JSON.stringify({ uuid, snapshot }) })
 export const listSnapshots = (refresh) => apiFetch('/api/backup/snapshots' + (refresh ? '?refresh=1' : ''))
+export const secondBackupStatus = () => apiFetch('/api/backup/second')
+export const startSecondBackup = () => apiFetch('/api/backup/second', { method: 'POST' })
 export const worldStatus = () => apiFetch('/api/backup/world')
 export const resetWorld = (snapshot) => apiFetch('/api/backup/world', { method: 'POST', body: JSON.stringify({ snapshot }) })
 export const undoWorld = () => apiFetch('/api/backup/world/undo', { method: 'POST' })
