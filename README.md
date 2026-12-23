@@ -58,6 +58,9 @@ Homeserver getestet.
   angekündigte Neustarts mit Spieler-Countdown und RCON-Befehle; mit
   Bedingungen wie „überspringen, wenn Spieler online" oder „auf leeren
   Server warten"
+- **Server-Einstellungen:** Schwierigkeit und Spielregeln sofort ändern;
+  Spielerzahl, Servertext, Sichtweite und weitere Werte mit angekündigtem
+  Neustart. Startet Minecraft damit nicht, gelten wieder die alten Werte.
 - **Backups:** restic aufs NAS, ausgeführt bei gestopptem Server (dadurch
   garantiert konsistent), dedupliziert und verschlüsselt; Aufräumen nur
   nach bestandenem Integritäts-Check; Wiederherstellung einzelner

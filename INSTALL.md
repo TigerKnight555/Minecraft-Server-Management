@@ -97,6 +97,12 @@ erfolgreichem Integritäts-Check.
 „Zurücksetzen". Der Spieler muss offline sein; der jetzige Stand wird vorher
 als `.pre-restore-*` gesichert.
 
+**Server-Einstellungen:** Den Bereich „Server" im Tab „Server" (Spielerzahl,
+Servertext, Sichtweite …) kann MSM nur mit dem Container `mc-restore` ändern,
+der hier angelegt wird. Werte, die in der `docker-compose.yml` für `mc-fabric`
+stehen (z. B. `VIEW_DISTANCE`), zeigt der Tab gesperrt an, weil Docker sie bei
+jedem Start neu setzt.
+
 **Ganze Welt zurücksetzen:** Tab „Backups" → beim gewünschten Datum „Welt
 zurücksetzen". MSM holt die Welt aus dem Backup und prüft sie, während der
 Server weiterläuft. Erst dann werden Spieler gewarnt (5 Minuten, wenn jemand

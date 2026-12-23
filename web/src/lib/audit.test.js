@@ -13,6 +13,7 @@ test('übersetzt typische Einträge', () => {
   assert.equal(d('mods.upload', 'profiles=[server] file=my mod.jar managed=true').detail, 'my mod.jar')
   assert.equal(d('mods.apply', 'profile=server (angekündigter Neustart, 5 min)').detail, 'Neustart mit 5 Minuten Vorwarnung')
   assert.equal(d('backup.restore', 'spieler=Alex uuid=x backup=latest').text, 'Spielerstand von Alex zurückgesetzt')
+  assert.deepEqual([d('server.live', 'Schwierigkeit: hard').text, d('server.live', 'Schwierigkeit: hard').detail], ['Schwierigkeit geändert', 'Schwer'])
   assert.equal(d('settings.clientpack', 'autoversand=false').text, 'Client-Paket automatisch verschicken: aus')
 })
 

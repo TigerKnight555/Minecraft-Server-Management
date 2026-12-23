@@ -95,7 +95,7 @@ echo "` + endMarker + `"
 
 const dropWorld = browseHead + "rm -rf " + worldBase + "%s\necho \"" + endMarker + "\"\n"
 
-var errRestoring = errors.New("die Welt wird gerade zurückgesetzt — bitte danach erneut versuchen")
+var errRestoring = errors.New("die Welt oder die Server-Einstellungen werden gerade geändert — bitte danach erneut versuchen")
 
 // World setzt die ganze Welt auf ein Backup zurück.
 type World struct {

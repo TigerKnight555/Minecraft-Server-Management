@@ -58,13 +58,14 @@ const (
 	TypeUpgradeFailed = "system.upgrade.failed"
 
 	// Nur für den Admin (siehe AdminOnly)
-	TypeRestoreTestOK      = "admin.restoretest.ok" // Entwarnung
-	TypeRestoreTestFailed  = "admin.restoretest.failed"
-	TypeWorldRestoreFailed = "admin.restore.world.failed"
-	TypeSelfBackupFailed   = "admin.backup.self.failed"
-	TypeSecondBackupFailed = "admin.backup.second.failed"
-	TypeSelfUpdateFailed   = "admin.selfupdate.failed"
-	TypeAdminTest          = "admin.test" // Testnachricht
+	TypeRestoreTestOK        = "admin.restoretest.ok" // Entwarnung
+	TypeRestoreTestFailed    = "admin.restoretest.failed"
+	TypeWorldRestoreFailed   = "admin.restore.world.failed"
+	TypeServerSettingsFailed = "admin.server.settings.failed"
+	TypeSelfBackupFailed     = "admin.backup.self.failed"
+	TypeSecondBackupFailed   = "admin.backup.second.failed"
+	TypeSelfUpdateFailed     = "admin.selfupdate.failed"
+	TypeAdminTest            = "admin.test" // Testnachricht
 
 	// Wartungsfenster (Phase 4.6)
 	TypeMaintAnnounce = "maintenance.announce" // Fenster angekündigt
