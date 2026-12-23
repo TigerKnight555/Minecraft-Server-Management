@@ -112,6 +112,9 @@ type Discord struct {
 	// System-Meldungen kommen immer durch. Nil = nie stumm.
 	Mute func() bool
 
+	// RouteFor liefert die gewählte Zustellung je Ereignis (nil = Standard).
+	RouteFor func(eventType string) string
+
 	queue      []queued
 	dropped    int
 	RetryEvery time.Duration
@@ -162,8 +165,12 @@ func (d *Discord) Run(ctx context.Context, ch <-chan events.Event) {
 			if d.muted(ev) {
 				continue
 			}
-			targets := Targets(d.hooks(), ev.Type)
-			if len(targets) == 0 && events.AdminOnly(ev.Type) {
+			route := ""
+			if d.RouteFor != nil {
+				route = d.RouteFor(ev.Type)
+			}
+			targets := Route(d.hooks(), ev.Type, route)
+			if len(targets) == 0 && (events.AdminOnly(ev.Type) || route == RouteAdmin) {
 				d.log.Warn("admin-meldung nicht verschickt: kein Admin-Webhook", "event", ev.Type, "title", ev.Title)
 			}
 			for _, h := range targets {
@@ -178,7 +185,7 @@ func (d *Discord) Run(ctx context.Context, ch <-chan events.Event) {
 
 func (d *Discord) enqueue(q queued) {
 	if len(d.queue) >= d.QueueMax {
-		if !events.AdminOnly(d.queue[0].ev.Type) {
+		if !events.AdminOnly(d.queue[0].ev.Type) && !d.queue[0].hook.isAdmin() {
 			d.dropped++
 		}
 		d.queue = d.queue[1:] // älteste opfern, Zusammenfassung zählt mit
@@ -199,7 +206,7 @@ func (d *Discord) flushQueue(ctx context.Context) {
 			break
 		}
 		d.queue = d.queue[1:]
-		if !events.AdminOnly(q.ev.Type) { // die Zusammenfassung lesen auch Spieler
+		if !events.AdminOnly(q.ev.Type) && !q.hook.isAdmin() { // die Zusammenfassung lesen auch Spieler
 			delivered++
 		}
 	}

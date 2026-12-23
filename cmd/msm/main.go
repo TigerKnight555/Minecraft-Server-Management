@@ -224,6 +224,7 @@ func main() {
 		func(v string) { kvSet("mc.version", v) })
 
 	notifier := notify.NewDiscord(cfg.DiscordHooks, log)
+	notifier.RouteFor = cfg.RouteFor
 	{
 		ch, _ := bus.Subscribe(64)
 		go notifier.Run(ctx, ch)
@@ -356,8 +357,11 @@ func main() {
 	// NewDown startet weiter unten — er braucht den Upgrade-Orchestrator,
 	// um während eines Versionssprungs zu schweigen.
 	netWatch := watchers.NewNet(func() collector.WANSample { return coll.Snapshot().WAN }, bus)
+	netWatch.Limits = cfg.Limits
 	go netWatch.Run(ctx)
-	go watchers.NewResource(hostState, bus).Run(ctx)
+	resources := watchers.NewResource(hostState, bus)
+	resources.Limits = cfg.Limits
+	go resources.Run(ctx)
 	if err := sched.Start(ctx); err != nil {
 		log.Error("scheduler start failed", "err", err)
 		os.Exit(1)

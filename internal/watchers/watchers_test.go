@@ -179,3 +179,32 @@ func TestCrashDetectsRestartWithoutReport(t *testing.T) {
 		t.Errorf("unerwartete Meldungen: %+v", evs)
 	}
 }
+
+func TestLimitsApplyWhileRunning(t *testing.T) {
+	l := DefaultLimits()
+	bus := events.New()
+	ch, cancel := bus.Subscribe(4)
+	defer cancel()
+	r := NewResource(nil, bus)
+	r.Limits = func() Limits { return l }
+	h := collector.HostSample{DiskTotal: 100, DiskUsed: 85}
+	r.step(h)
+	if len(ch) != 0 {
+		t.Fatal("85 % darf mit 90 % Schwelle nicht warnen")
+	}
+	l.DiskPct = 80
+	r.step(h)
+	if len(ch) != 1 {
+		t.Error("neue Schwelle wirkt nicht sofort")
+	}
+	n := NewNet(nil, bus)
+	n.Limits = r.Limits
+	s := collector.WANSample{Targets: []collector.PingResult{{Reached: true, RTTMs: 100}}}
+	if !n.bad(s) {
+		t.Error("100 ms bei 80 ms Schwelle")
+	}
+	l.RTTMs = 150
+	if n.bad(s) {
+		t.Error("Ping-Schwelle wirkt nicht")
+	}
+}

@@ -317,10 +317,13 @@ func (s *Store) Audit(_ context.Context, action, detail string) error {
 	return nil
 }
 
-func (s *Store) RecentAudit(_ context.Context, limit int) ([]storage.AuditEntry, error) {
+func (s *Store) RecentAudit(_ context.Context, before int64, limit int) ([]storage.AuditEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := append([]storage.AuditEntry(nil), s.AuditLog...)
+	if before > 0 { // IDs sind fortlaufend ab 1
+		out = out[:min(int(before-1), len(out))]
+	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
