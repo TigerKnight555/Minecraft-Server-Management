@@ -17,19 +17,24 @@ func (s *Server) handleWorldStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleWorldReset(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Snapshot string `json:"snapshot"`
+		Target   string `json:"target"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil || !backup.ValidSnapshot(req.Snapshot) {
 		httpError(w, http.StatusBadRequest, "ungültige Backup-ID")
 		return
 	}
-	list, err := s.restore.Snapshots(r.Context(), false)
+	src, ok := s.restoreFrom(w, req.Target)
+	if !ok {
+		return
+	}
+	list, err := src.Snapshots(r.Context(), false)
 	if err != nil {
 		httpError(w, http.StatusConflict, err.Error())
 		return
 	}
 	for _, snap := range list {
 		if snap.ID == req.Snapshot {
-			s.worldAction(w, r, "backup.world.reset", "backup="+snap.ID, func(ctx context.Context) error { return s.world.Begin(ctx, snap) })
+			s.worldAction(w, r, "backup.world.reset", "backup="+snap.ID+targetDetail(req.Target), func(ctx context.Context) error { return s.world.Begin(ctx, src, snap) })
 			return
 		}
 	}

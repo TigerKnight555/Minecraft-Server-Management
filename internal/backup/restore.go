@@ -27,10 +27,16 @@ type Restore struct {
 	Timeout  time.Duration
 	PollStep time.Duration
 
-	testing   atomic.Bool // Restore-Test belegt den Container (dauert)
-	restoring atomic.Bool // ganze Welt wird zurückgesetzt
+	testing   *atomic.Bool // Restore-Test belegt den Container (dauert)
+	restoring *atomic.Bool // ganze Welt wird zurückgesetzt
 
 	job chan struct{} // ein Container, ein Skript: Jobs laufen nacheinander
+
+	Second  *Restore     // liest das zweite Backup-Ziel (nil = gibt es nicht)
+	script  string       // Dateiname des Job-Skripts
+	check   string       // läuft vor jedem Zugriff aufs Archiv
+	copying func() bool  // das Archiv wird gerade beschrieben
+	reading atomic.Int32 // laufende Zugriffe aufs Archiv
 
 	cacheMu  sync.Mutex
 	cached   []Snapshot
@@ -44,6 +50,8 @@ func NewRestore(docker Docker, containers resolver, container, jobDir string, lo
 		Timeout:  15 * time.Minute,
 		PollStep: 3 * time.Second,
 		job:      make(chan struct{}, 1),
+		testing:  new(atomic.Bool), restoring: new(atomic.Bool),
+		script: "run.sh",
 	}
 }
 
@@ -64,9 +72,7 @@ var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 // andere — der Pflicht-Snapshot direkt vor einem MC-Update hat noch
 // world/playerdata, die Welt danach schon world/players/data. Umgekehrt
 // (Welt auf altem Stand, Snapshot hat beides) gewinnt das alte Layout.
-const restoreScript = `set -eu
-echo "` + jobMarker + `"
-U="%s"
+const restoreScript = browseHead + `U="%s"
 if [ -d /data/world/players/data ]; then D=/data/world/players/data; O=/data/world/playerdata; else D=/data/world/playerdata; O=/data/world/players/data; fi
 F="$D/$U.dat"
 # /restore-out liegt in der Container-Schicht und überlebt Läufe — ohne
@@ -75,7 +81,7 @@ F="$D/$U.dat"
 # (WSL-Test 2026-11-10)
 rm -rf /restore-out
 mkdir -p /restore-out
-restic restore %s --target /restore-out --include "/data/world/players/data/$U.dat" --include "/data/world/playerdata/$U.dat"
+restic restore %s --no-lock --target /restore-out --include "/data/world/players/data/$U.dat" --include "/data/world/playerdata/$U.dat"
 S=""
 for C in "/restore-out$D/$U.dat" "/restore-out$O/$U.dat"; do
   if [ -f "$C" ]; then S="$C"; break; fi
@@ -139,7 +145,7 @@ func (r *Restore) RestorePlayer(ctx context.Context, uuid, snapshot string) (str
 	if err := r.occupied(); err != nil {
 		return "", err
 	}
-	_, dur, err := r.runJob(ctx, fmt.Sprintf(restoreScript, uuid, snapshot), "restore", r.PollStep, r.Timeout)
+	_, dur, err := r.repoJob(ctx, fmt.Sprintf(restoreScript, uuid, snapshot), "restore", r.PollStep, r.Timeout)
 	if err != nil {
 		return "", err
 	}
@@ -162,13 +168,15 @@ func (r *Restore) runJob(ctx context.Context, script, what string, poll, timeout
 	if det, err := r.docker.InspectContainer(ctx, id); err == nil && det.Running {
 		return "", 0, fmt.Errorf("%s: %w (Container %s aktiv)", what, errBusy, r.container)
 	}
-	if err := os.WriteFile(filepath.Join(r.jobDir, "run.sh"), []byte(script), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(r.jobDir, r.script), []byte(script), 0o644); err != nil {
 		return "", 0, fmt.Errorf("job-Skript schreiben (%s): %w", r.jobDir, err)
 	}
 
 	started := time.Now()
 	if err := r.docker.StartContainer(ctx, id); err != nil {
-		return "", 0, fmt.Errorf("restore-container starten: %w", err)
+		// Kommt der Start verspätet doch noch durch, soll nichts passieren
+		os.WriteFile(filepath.Join(r.jobDir, r.script), []byte("exit 0\n"), 0o644)
+		return "", 0, fmt.Errorf("%w: %w", errStart, err)
 	}
 	det, err := superviseJob(ctx, r.docker, r.log, id, started, timeout, poll)
 	if err != nil {

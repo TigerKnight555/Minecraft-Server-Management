@@ -153,6 +153,9 @@ type worldState struct {
 	Last   *WorldResult `json:"last,omitempty"`
 	Rescue *WorldRescue `json:"rescue,omitempty"`
 	Down   bool         `json:"down,omitempty"`
+	// Zuletzt kam die Welt vom zweiten Ziel: Dann ist das NAS vielleicht weg,
+	// also auch Tauschen, Rückgängig und Aufräumen über dessen Container.
+	Second bool `json:"second,omitempty"`
 }
 
 func (w *World) load() (s worldState) {
@@ -228,8 +231,12 @@ func (w *World) begin() (func(), error) {
 	}, nil
 }
 
-// Begin starts resetting the world to a backup in the background.
-func (w *World) Begin(ctx context.Context, s Snapshot) error {
+// Begin starts resetting the world to a backup in the background. src ist
+// w.Restore oder dessen Second.
+func (w *World) Begin(ctx context.Context, src *Restore, s Snapshot) error {
+	if err := src.Blocked(); err != nil {
+		return err
+	}
 	if w.has(worldPrevDir) {
 		return errors.New("die Welt von vor dem letzten Zurücksetzen liegt noch da — erst rückgängig machen oder löschen")
 	}
@@ -237,9 +244,12 @@ func (w *World) Begin(ctx context.Context, s Snapshot) error {
 	if err != nil {
 		return err
 	}
+	st := w.load()
+	st.Second = src != w.Restore
+	w.save(st)
 	go func() {
 		defer end()
-		note, err := w.reset(ctx, s)
+		note, err := w.reset(ctx, src, s)
 		if w.has(worldNewDir) { // Abbruch vor dem Tausch
 			w.job(ctx, fmt.Sprintf(dropWorld, worldNewDir), "aufräumen", w.Restore.Timeout)
 		}
@@ -356,24 +366,24 @@ func (w *World) finish(err error, okMsg, playerMsg string) {
 }
 
 func (w *World) job(ctx context.Context, script, what string, timeout time.Duration) error {
-	_, err := w.jobLogs(ctx, script, what, timeout)
-	return err
+	logs, _, err := w.Restore.fileJob(ctx, w.load().Second, script, what, min(w.Restore.PollStep, time.Second), timeout)
+	return complete(logs, what, err)
 }
 
-func (w *World) jobLogs(ctx context.Context, script, what string, timeout time.Duration) (string, error) {
-	logs, _, err := w.Restore.runJob(ctx, script, what, min(w.Restore.PollStep, time.Second), timeout)
+func complete(logs, what string, err error) error {
 	if err == nil && !strings.Contains(logs, endMarker) {
 		err = fmt.Errorf("%s: Ausgabe unvollständig", what)
 	}
-	return logs, err
+	return err
 }
 
 // reset: aufbauen, prüfen, tauschen. note ergänzt die Erfolgsmeldung.
-func (w *World) reset(ctx context.Context, s Snapshot) (note string, err error) {
+func (w *World) reset(ctx context.Context, src *Restore, s Snapshot) (note string, err error) {
 	const untouched = " Der Server lief weiter, es wurde nichts verändert."
 	w.setStep("Hole die Welt aus dem Backup (der Server läuft weiter)")
-	logs, err := w.jobLogs(ctx, fmt.Sprintf(stageWorld, s.ID, s.Size/1024), "welt aus dem Backup holen", testMaxHours*time.Hour)
-	if err != nil {
+	const what = "welt aus dem Backup holen"
+	logs, _, err := src.repoJob(ctx, fmt.Sprintf(stageWorld, s.ID, s.Size/1024), what, min(src.PollStep, time.Second), testMaxHours*time.Hour)
+	if err = complete(logs, what, err); err != nil {
 		return "", fmt.Errorf("Die Welt ließ sich nicht aus dem Backup holen.%s Grund: %w", untouched, err)
 	}
 	if m := noSpaceRe.FindStringSubmatch(logs); m != nil {

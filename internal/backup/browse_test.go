@@ -72,7 +72,7 @@ func TestRestoreFromChosenSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	script, _ := os.ReadFile(filepath.Join(dir, "run.sh"))
-	if !strings.Contains(string(script), "restic restore 681ab492e1d8 --target") || strings.Contains(string(script), "%!") {
+	if !strings.Contains(string(script), "restic restore 681ab492e1d8 --no-lock --target") || strings.Contains(string(script), "%!") {
 		t.Errorf("script:\n%s", script)
 	}
 	for _, bad := range []string{"latest; rm -rf /", "$(id)", "ABCDEF12", "abc"} {

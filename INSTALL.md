@@ -143,21 +143,25 @@ eintragen:
 MSM_BACKUP2_PATH=/mnt/mc-backups2
 ```
 
-und den Container einmal anlegen:
+und die Container einmal anlegen:
 
 ```sh
-docker compose --profile backup2 up -d --no-start mc-backup2
+docker compose --profile backup2 up -d --no-start mc-backup2 mc-restore2
 ```
 
 Danach im Tab „Backups" auf „Jetzt kopieren". Die erste Kopie überträgt das
-ganze Archiv und kann Stunden dauern. Ist das NAS weg, setze
-`MSM_NAS_PATH` in der `.env` auf den zweiten Pfad und führe aus:
+ganze Archiv und kann Stunden dauern.
+
+Ist das NAS weg, wähle im Tab „Backups" bei „Wiederherstellen aus" das zweite
+Ziel. Spielerstände und die ganze Welt kommen dann von dort. Wer das zweite
+Ziel schon vor v1.17.0 eingerichtet hat, führt dafür einmal den Befehl oben aus.
+
+Neue Backups brauchen trotzdem ein erstes Ziel: Ist das NAS dauerhaft weg,
+setze `MSM_NAS_PATH` in der `.env` auf ein neues Laufwerk und führe aus:
 
 ```sh
 docker compose --profile backup up -d --no-start mc-backup mc-restore
 ```
-
-Dann stellt der Tab „Backups" aus der Kopie wieder her.
 
 **MSM zurückholen** (z. B. auf einem neuen Server, NAS eingehängt, Repo
 geklont): `bash scripts/restore-msm.sh /mnt/mc-backups` (oder der Pfad der
