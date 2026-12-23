@@ -43,6 +43,7 @@ func (d *Docker) ListContainers(context.Context) ([]collector.Container, error) 
 		{ID: "eeee000000000000", Name: "mc-backup2", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
 		{ID: "dddd000000000000", Name: "mc-backup", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
 		{ID: "mc-restore", Name: "mc-restore", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
+		{ID: "mc-restore2", Name: "mc-restore2", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
 	}, nil
 }
 
@@ -72,10 +73,10 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 }
 
 func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
-	if id == "mc-restore" {
+	if id == "mc-restore" || id == "mc-restore2" {
 		// Restore-Test: legt wie der echte Container den Testordner an
 		job := d.JobDir
-		script, _ := os.ReadFile(filepath.Join(job, "run.sh"))
+		script, _ := os.ReadFile(filepath.Join(job, map[string]string{"mc-restore": "run.sh", "mc-restore2": "run2.sh"}[id]))
 		if handled, err := d.propsJob(string(script)); handled {
 			return fakeRestoreLog(), err
 		}

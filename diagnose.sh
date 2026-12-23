@@ -67,14 +67,17 @@ section "Erreichbarkeit Query/RCON aus MSM-Container"
 docker compose exec -T msm /msm -healthcheck 2>&1 && echo "msm healthcheck: OK" || echo "msm healthcheck: FEHLGESCHLAGEN"
 
 section "Phase 4: Backup-/Restore-Container"
-for c in mc-backup mc-restore; do
+for c in mc-backup mc-restore mc-backup2 mc-restore2; do
   echo "-- $c:"
   if docker inspect "$c" >/dev/null 2>&1; then
     docker inspect "$c" --format '  Angelegt: {{.Created}}  Status: {{.State.Status}}  ExitCode: {{.State.ExitCode}}' 2>&1
     docker inspect "$c" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
       | grep -E 'RESTIC' | mask | sed 's/^/  /'
   else
-    echo "  FEHLT — anlegen mit: docker compose --profile backup up -d --no-start $c"
+    case $c in
+      *2) echo "  nicht eingerichtet (zweites Backup-Ziel, optional) — anlegen mit: docker compose --profile backup2 up -d --no-start $c" ;;
+      *) echo "  FEHLT — anlegen mit: docker compose --profile backup up -d --no-start $c" ;;
+    esac
   fi
 done
 

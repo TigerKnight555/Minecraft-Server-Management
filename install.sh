@@ -205,7 +205,7 @@ if [ -n "$NAS" ]; then
   docker compose --profile backup up -d --no-start mc-backup mc-restore
   echo "OK: Backup-/Restore-Container angelegt (startet MSM bei Bedarf)"
   if [ -n "$NAS2" ]; then
-    docker compose --profile backup2 up -d --no-start mc-backup2
+    docker compose --profile backup2 up -d --no-start mc-backup2 mc-restore2
     echo "OK: Container für das zweite Backup-Ziel angelegt"
   fi
 fi

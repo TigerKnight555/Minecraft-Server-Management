@@ -32,7 +32,7 @@ func (r *Restore) JobFile(name, content string) error {
 
 // Script runs a short shell script in the restore container.
 func (r *Restore) Script(ctx context.Context, body, what string) error {
-	logs, _, err := r.runJob(ctx, browseHead+body+"echo \""+endMarker+"\"\n", what, min(r.PollStep, time.Second), r.Timeout)
+	logs, _, err := r.fileJob(ctx, false, browseHead+body+"echo \""+endMarker+"\"\n", what, min(r.PollStep, time.Second), r.Timeout)
 	if err == nil && !strings.Contains(logs, endMarker) {
 		err = fmt.Errorf("%s: Ausgabe unvollständig", what)
 	}

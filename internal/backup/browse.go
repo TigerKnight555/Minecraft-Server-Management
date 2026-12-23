@@ -114,7 +114,7 @@ func (r *Restore) browse(ctx context.Context, body string) (string, error) {
 		return "", err
 	}
 	script := browseHead + body + "echo \"" + endMarker + "\"\n"
-	logs, _, err := r.runJob(ctx, script, "backups lesen", min(r.PollStep, time.Second), r.Timeout)
+	logs, _, err := r.repoJob(ctx, script, "backups lesen", min(r.PollStep, time.Second), r.Timeout)
 	if err != nil {
 		return "", err
 	}

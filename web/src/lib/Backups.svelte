@@ -16,6 +16,8 @@
   let runInfo = $state('')
   let self = $state(null) // MSM-Daten im Backup
 
+  let target = $state('') // woher wiederhergestellt wird: '' = NAS, 'second'
+  let from = $derived(target ? ' vom zweiten Ziel' : '')
   let snaps = $state(null)
   let snapsBusy = $state(false)
   let snapsError = $state('')
@@ -77,11 +79,11 @@
     }
   }
 
-  const reset = (s) => worldRun(`Ganze Welt auf den Stand vom ${fmt(s.time)} zurücksetzen?
+  const reset = (s) => worldRun(`Ganze Welt auf den Stand vom ${fmt(s.time)}${from} zurücksetzen?
 
 Alles, was danach gebaut oder gesammelt wurde, ist dann weg, auch Inventare und Positionen aller Spieler. Mods und Einstellungen bleiben, wie sie jetzt sind.
 
-MSM holt die Welt zuerst aus dem Backup und prüft sie. Erst dann stoppt der Server für kurze Zeit; sind Spieler online, werden sie 5 Minuten vorher gewarnt. Die jetzige Welt wird aufgehoben, du kannst das Zurücksetzen also rückgängig machen.`, () => resetWorld(s.id))
+MSM holt die Welt zuerst aus dem Backup und prüft sie. Erst dann stoppt der Server für kurze Zeit; sind Spieler online, werden sie 5 Minuten vorher gewarnt. Die jetzige Welt wird aufgehoben, du kannst das Zurücksetzen also rückgängig machen.`, () => resetWorld(s.id, target))
 
   const undo = () => worldRun(`Zurücksetzen rückgängig machen?
 
@@ -129,15 +131,26 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
   }
 
   async function loadSnapshots(refresh) {
+    const t = target
     snapsBusy = true
     snapsError = ''
     try {
-      snaps = await listSnapshots(refresh)
+      const list = await listSnapshots(refresh, t)
+      if (t === target) snaps = list
     } catch (err) {
-      snapsError = err.message
+      if (t === target) snapsError = err.message
     } finally {
-      snapsBusy = false
+      if (t === target) snapsBusy = false
     }
+  }
+
+  function setTarget(t) {
+    if (t === target) return
+    target = t
+    snaps = null
+    showAll = false
+    loadSnapshots(false)
+    choose()
   }
 
   const loadPlayers = () => listRestorePlayers().then((p) => (players = p)).catch(() => (players = []))
@@ -157,18 +170,21 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
 
   async function choose() {
     const id = uuid
+    const t = target
+    const same = () => id === uuid && t === target
     versions = null
     error = ''
     done = ''
+    versionsBusy = false
     if (!id) return
     versionsBusy = true
     try {
-      const v = await playerVersions(id)
-      if (id === uuid) versions = v
+      const v = await playerVersions(id, t)
+      if (same()) versions = v
     } catch (err) {
-      if (id === uuid) error = err.message
+      if (same()) error = err.message
     } finally {
-      if (id === uuid) versionsBusy = false
+      if (same()) versionsBusy = false
     }
   }
 
@@ -177,12 +193,12 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
   const isCurrent = (v) => !!player?.lastSaved && sec(v.saved) === sec(player.lastSaved)
 
   async function restore(v) {
-    if (!confirm(`${playerName} auf den Stand vom ${fmt(v.saved)} zurücksetzen?\n\nInventar, Position und Erfahrung werden ersetzt. Der jetzige Stand wird vorher gesichert.`)) return
+    if (!confirm(`${playerName} auf den Stand vom ${fmt(v.saved)}${from} zurücksetzen?\n\nInventar, Position und Erfahrung werden ersetzt. Der jetzige Stand wird vorher gesichert.`)) return
     restoring = v.snapshot
     error = ''
     done = ''
     try {
-      await restorePlayer(uuid, v.snapshot)
+      await restorePlayer(uuid, v.snapshot, target)
       done = `${playerName} hat wieder den Stand vom ${fmt(v.saved)}.`
       await loadPlayers()
     } catch (err) {
@@ -220,7 +236,7 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
       {lastRun.ok ? '✔ Letzter Lauf erfolgreich' : '✖ Letzter Lauf fehlgeschlagen'}: {fmt(lastRun.time)}
     </p>
     <p class="dim">{lastRun.message}</p>
-  {:else if snaps?.length}
+  {:else if snaps?.length && !target}
     <p>Letztes Backup: <strong>{fmt(snaps[0].time)}</strong></p>
   {/if}
   {#if self?.state === 'ok'}
@@ -291,6 +307,10 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
       <p class="dim">MSM kopiert das Archiv nach jedem gelungenen Backup von selbst.</p>
       <div class="row"><button class="btn" onclick={copyNow} disabled={second.running}>Jetzt kopieren</button></div>
       {#if secondError}<p class="err-msg" role="alert">✖ {secondError}</p>{/if}
+      {#if !second.restore}
+        <p class="warn-msg">⚠ Fällt das NAS aus, kann MSM von hier noch nicht wiederherstellen.</p>
+        <p class="dim">Führe einmal auf dem Server im MSM-Ordner aus: <br /><code>{second.command}</code></p>
+      {/if}
     {/if}
   </div>
 {/if}
@@ -323,6 +343,24 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
   </div>
 {/if}
 
+{#snippet useSecond()}
+  {#if !target && second?.restore}
+    <button class="btn" onclick={() => setTarget('second')}>Zweites Ziel verwenden</button>
+  {/if}
+{/snippet}
+
+{#if second?.restore}
+  <div class="panel wide">
+    <h2>Wiederherstellen aus</h2>
+    <div class="row" role="group" aria-label="Wiederherstellen aus">
+      {#each [['', 'NAS'], ['second', 'Zweites Ziel']] as [t, label] (t)}
+        <button class="btn" class:active={target === t} aria-pressed={target === t} onclick={() => setTarget(t)} disabled={!!restoring || worldLocked}>{label}</button>
+      {/each}
+    </div>
+    <p class="dim">Gilt für „Spieler zurücksetzen" und „Vorhandene Backups". Das zweite Ziel hilft, wenn das NAS ausgefallen ist.</p>
+  </div>
+{/if}
+
 <div class="panel wide">
   <h2>Spieler zurücksetzen</h2>
   <p class="dim">Holt Inventar, Position und Erfahrung eines Spielers aus einem früheren Backup. Die Welt bleibt unverändert.</p>
@@ -335,6 +373,7 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
   {#if online}<p class="warn-msg">{playerName} ist gerade online und muss den Server zuerst verlassen.</p>{/if}
   {#if done}<p class="ok-msg" role="status">✔ {done}</p>{/if}
   {#if error}<p class="err-msg" role="alert">✖ {error}</p>{/if}
+  {#if error && !versions}{@render useSecond()}{/if}
   {#if versionsBusy}
     <p class="dim" role="status">Durchsuche alle Backups nach {playerName} …</p>
   {:else if versions?.length === 0}
@@ -361,14 +400,17 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
 </div>
 
 <div class="panel wide">
-  <h2>Vorhandene Backups{snaps?.length ? ` (${snaps.length})` : ''}</h2>
+  <h2>Vorhandene Backups{target ? ' auf dem zweiten Ziel' : ''}{snaps?.length ? ` (${snaps.length})` : ''}</h2>
   <p class="dim">
     {world?.rescue
       ? 'Zurücksetzen geht erst wieder, wenn du das letzte rückgängig gemacht oder die alte Welt gelöscht hast.'
       : 'Mit „Welt zurücksetzen" bekommt der Server die ganze Welt samt aller Spielerstände aus diesem Backup.'}
   </p>
   {#if worldError}<p class="err-msg" role="alert">✖ {worldError}</p>{/if}
-  {#if snapsError}<p class="err-msg" role="alert">✖ {snapsError}</p>{/if}
+  {#if snapsError}
+    <p class="err-msg" role="alert">✖ {snapsError}</p>
+    {@render useSecond()}
+  {/if}
   {#if !snaps && snapsBusy}
     <p class="dim" role="status">Lese das Backup-Archiv …</p>
   {:else if snaps?.length === 0}
@@ -406,6 +448,7 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
     color: var(--text); padding: 0.4rem 0.9rem; cursor: pointer; font-size: 0.8rem;
   }
   .btn:hover { background: #3a4552; }
+  .btn.active { background: var(--accent); color: #0b1a12; font-weight: 600; }
   .btn:disabled { opacity: 0.4; cursor: default; }
   select { max-width: 100%; margin: 0.4rem 0; }
   .check { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; margin: 0.5rem 0; }

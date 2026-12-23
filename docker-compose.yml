@@ -176,7 +176,7 @@ services:
   # Zweites Backup-Ziel (optional): kopiert das Archiv vom NAS auf ein zweites
   # Laufwerk. MSM startet ihn nach jedem gelungenen Backup, Minecraft läuft
   # dabei schon wieder. Einmalig: MSM_BACKUP2_PATH in .env setzen, dann
-  #   docker compose --profile backup2 up -d --no-start mc-backup2
+  #   docker compose --profile backup2 up -d --no-start mc-backup2 mc-restore2
   mc-backup2:
     image: restic/restic:0.18.1
     container_name: mc-backup2
@@ -247,6 +247,31 @@ services:
       - type: bind
         source: ${MSM_NAS_PATH:-/mnt/mc-backups}
         target: /nas
+        bind:
+          propagation: rslave
+
+  # Wiederherstellen aus dem zweiten Ziel. Bindet das NAS bewusst nicht ein:
+  # Ist es weg, startet mc-restore nicht mehr, dieser Container schon.
+  mc-restore2:
+    image: restic/restic:0.18.1
+    container_name: mc-restore2
+    profiles: ["backup2"]
+    restart: "no"
+    network_mode: bridge
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sh /job/run2.sh"]
+    environment:
+      RESTIC_REPOSITORY: /ziel/restic
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+      RESTIC_CACHE_DIR: /cache
+    volumes:
+      - ${MC_DATA_PATH:?MC_DATA_PATH in .env setzen}:/data # rw: stellt Dateien wieder her
+      - ${MC_DATA_PATH:?MC_DATA_PATH in .env setzen}/.msm-restore:/job:ro
+      - restic-cache:/cache
+      - type: bind
+        source: ${MSM_BACKUP2_PATH:-/mnt/mc-backups2}
+        target: /ziel
+        read_only: true
         bind:
           propagation: rslave
 

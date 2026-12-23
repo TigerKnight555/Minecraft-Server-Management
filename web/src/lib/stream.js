@@ -230,19 +230,19 @@ export const versionWatchCheck = (version = '') =>
   apiFetch('/api/version-watch/check', { method: 'POST', body: JSON.stringify({ version }) })
 
 // --- backup/restore (Phase 4.4) ---
-export const restorePlayer = (uuid, snapshot) =>
-  apiFetch('/api/backup/restore-player', { method: 'POST', body: JSON.stringify({ uuid, snapshot }) })
-export const listSnapshots = (refresh) => apiFetch('/api/backup/snapshots' + (refresh ? '?refresh=1' : ''))
+export const restorePlayer = (uuid, snapshot, target) =>
+  apiFetch('/api/backup/restore-player', { method: 'POST', body: JSON.stringify({ uuid, snapshot, target }) })
+export const listSnapshots = (refresh, target) => apiFetch(`/api/backup/snapshots?target=${target}${refresh ? '&refresh=1' : ''}`)
 export const secondBackupStatus = () => apiFetch('/api/backup/second')
 export const startSecondBackup = () => apiFetch('/api/backup/second', { method: 'POST' })
 export const worldStatus = () => apiFetch('/api/backup/world')
-export const resetWorld = (snapshot) => apiFetch('/api/backup/world', { method: 'POST', body: JSON.stringify({ snapshot }) })
+export const resetWorld = (snapshot, target) => apiFetch('/api/backup/world', { method: 'POST', body: JSON.stringify({ snapshot, target }) })
 export const undoWorld = () => apiFetch('/api/backup/world/undo', { method: 'POST' })
 export const discardWorld = () => apiFetch('/api/backup/world/discard', { method: 'POST' })
 export const selfBackupStatus = () => apiFetch('/api/backup/self')
 export const restoreTestStatus = () => apiFetch('/api/backup/test')
 export const startRestoreTest = () => apiFetch('/api/backup/test', { method: 'POST' })
-export const playerVersions = (uuid) => apiFetch(`/api/backup/versions?uuid=${encodeURIComponent(uuid)}`)
+export const playerVersions = (uuid, target) => apiFetch(`/api/backup/versions?uuid=${encodeURIComponent(uuid)}&target=${target}`)
 export const listRestorePlayers = () => apiFetch('/api/backup/players')
 
 // --- Wartungsfenster (Phase 4.6) ---

@@ -104,10 +104,10 @@ var snap = backup.Snapshot{ID: "ab12cd34", Time: time.Date(2026, 12, 20, 4, 0, 0
 func TestWorldResetUndoDiscard(t *testing.T) {
 	g, ctx := newRig(t), context.Background()
 	g.players = 1
-	if err := g.Begin(ctx, snap); err != nil {
+	if err := g.Begin(ctx, g.Restore, snap); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Begin(ctx, snap); err == nil {
+	if err := g.Begin(ctx, g.Restore, snap); err == nil {
 		t.Error("zweiter Lauf angenommen")
 	}
 	st := g.wait(t)
@@ -123,7 +123,7 @@ func TestWorldResetUndoDiscard(t *testing.T) {
 	if ev := <-g.ev; events.AdminOnly(ev.Type) {
 		t.Error("Spieler müssen vom Zurücksetzen erfahren")
 	}
-	if err := g.Begin(ctx, snap); err == nil {
+	if err := g.Begin(ctx, g.Restore, snap); err == nil {
 		t.Error("die Original-Welt würde überschrieben")
 	}
 
@@ -134,7 +134,7 @@ func TestWorldResetUndoDiscard(t *testing.T) {
 		t.Errorf("undo: %+v, stand %q", st, g.read())
 	}
 
-	g.Begin(ctx, snap)
+	g.Begin(ctx, g.Restore, snap)
 	g.wait(t)
 	if err := g.Discard(ctx); err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestWorldResetUndoDiscard(t *testing.T) {
 func TestWorldResetServerDoesNotStart(t *testing.T) {
 	g := newRig(t)
 	g.badStart = 1
-	g.Begin(context.Background(), snap)
+	g.Begin(context.Background(), g.Restore, snap)
 	st := g.wait(t)
 	if st.Last.OK || !strings.Contains(st.Last.Message, "vorherige Welt ist wieder da") || st.Rescue != nil || g.read() != "alt" || !g.running() {
 		t.Errorf("%+v, stand %q", st, g.read())
@@ -163,7 +163,7 @@ func TestWorldResetServerDoesNotStart(t *testing.T) {
 func TestWorldResetStoppedServerStaysOff(t *testing.T) {
 	g := newRig(t)
 	g.docker.StopContainer(context.Background(), mcID)
-	g.Begin(context.Background(), snap)
+	g.Begin(context.Background(), g.Restore, snap)
 	if st := g.wait(t); !st.Last.OK || g.starts != 0 || g.running() || g.read() != "" {
 		t.Errorf("%+v starts=%d", st.Last, g.starts)
 	}
@@ -172,12 +172,12 @@ func TestWorldResetStoppedServerStaysOff(t *testing.T) {
 func TestWorldResetFailsBeforeTouchingServer(t *testing.T) {
 	g := newRig(t)
 	g.reserved = true
-	if g.Begin(context.Background(), snap) == nil || g.Active() {
+	if g.Begin(context.Background(), g.Restore, snap) == nil || g.Active() {
 		t.Error("trotz Sperre gestartet")
 	}
 	g.reserved = false
 	g.Stop = func(context.Context) error { return errors.New("klemmt") }
-	g.Begin(context.Background(), snap)
+	g.Begin(context.Background(), g.Restore, snap)
 	st := g.wait(t)
 	if st.Last.OK || !strings.Contains(st.Last.Message, "unverändert") || g.read() != "alt" || st.Rescue != nil {
 		t.Errorf("%+v", st)
