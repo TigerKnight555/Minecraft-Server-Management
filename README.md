@@ -70,7 +70,8 @@ Homeserver getestet.
   Spielerstände oder der ganzen Welt aus einem wählbaren Zeitpunkt, mit
   Rückweg zur vorherigen Welt; monatlicher Restore-Test,
   dessen Meldungen nur der Admin bekommt; auf Wunsch eine zweite Kopie auf
-  einem weiteren Laufwerk
+  einem weiteren Laufwerk, aus der MSM auch bei ausgefallenem NAS
+  wiederherstellt
 - **Mod-Verwaltung:** Update-Prüfung gegen Modrinth per Datei-Hash, Staging
   mit Verifikation, Rollback; getrennte Profile für Server-Mods und das
   Client-Paket

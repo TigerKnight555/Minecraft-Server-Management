@@ -407,7 +407,11 @@ func (s *Server) handleListPlayers(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	list, err := s.restore.Snapshots(ctx, r.URL.Query().Get("refresh") == "1")
+	src, ok := s.restoreFrom(w, r.URL.Query().Get("target"))
+	if !ok {
+		return
+	}
+	list, err := src.Snapshots(ctx, r.URL.Query().Get("refresh") == "1")
 	if err != nil {
 		s.log.Error("snapshot list failed", "err", err)
 		httpError(w, http.StatusBadGateway, err.Error())
@@ -425,7 +429,11 @@ func (s *Server) handlePlayerVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	versions, err := s.restore.Versions(ctx, uuid)
+	src, ok := s.restoreFrom(w, r.URL.Query().Get("target"))
+	if !ok {
+		return
+	}
+	versions, err := src.Versions(ctx, uuid)
 	if err != nil {
 		s.log.Error("player versions failed", "uuid", uuid, "err", err)
 		httpError(w, http.StatusBadGateway, err.Error())
@@ -473,6 +481,7 @@ func (s *Server) handleRestorePlayer(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UUID     string `json:"uuid"`
 		Snapshot string `json:"snapshot"`
+		Target   string `json:"target"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid json")
@@ -487,6 +496,10 @@ func (s *Server) handleRestorePlayer(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "ungültige Backup-ID")
 		return
 	}
+	src, ok := s.restoreFrom(w, req.Target)
+	if !ok {
+		return
+	}
 	name := s.playerName(req.UUID)
 	who := req.UUID
 	if name != "" {
@@ -497,10 +510,10 @@ func (s *Server) handleRestorePlayer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	detail := "spieler=" + who + " uuid=" + req.UUID + " backup=" + cmp.Or(req.Snapshot, "latest")
+	detail := "spieler=" + who + " uuid=" + req.UUID + " backup=" + cmp.Or(req.Snapshot, "latest") + targetDetail(req.Target)
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Minute)
 	defer cancel()
-	msg, err := s.restore.RestorePlayer(ctx, req.UUID, req.Snapshot)
+	msg, err := src.RestorePlayer(ctx, req.UUID, req.Snapshot)
 	if err != nil {
 		s.audit(r.Context(), "backup.restore.failed", detail+" err="+err.Error())
 		s.bus.Publish(events.Event{

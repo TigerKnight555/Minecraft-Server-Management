@@ -162,7 +162,7 @@ func (r *Restore) cleanTest(ctx context.Context) {
 	if !r.testLeftover() {
 		return
 	}
-	if _, _, err := r.runJob(ctx, testCleanup, "testordner aufräumen", min(r.PollStep, time.Second), r.Timeout); err != nil {
+	if _, _, err := r.fileJob(ctx, false, testCleanup, "testordner aufräumen", min(r.PollStep, time.Second), r.Timeout); err != nil {
 		r.log.Warn("restore test cleanup failed", "err", err)
 	}
 }

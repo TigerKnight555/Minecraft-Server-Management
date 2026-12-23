@@ -30,6 +30,9 @@ type Second struct {
 	Timeout  time.Duration // die erste Kopie überträgt das ganze Archiv
 	PollStep time.Duration
 
+	restoreContainer string      // siehe Restore.AddSecond
+	reading          func() bool // jemand liest gerade vom zweiten Ziel
+
 	mu      sync.Mutex
 	running bool
 }
@@ -37,8 +40,8 @@ type Second struct {
 const (
 	secondKey = "backup.second"
 
-	// SecondSetupCommand legt den Container an (vorher MSM_BACKUP2_PATH setzen).
-	SecondSetupCommand = "docker compose --profile backup2 up -d --no-start mc-backup2"
+	// SecondSetupCommand legt die Container an (vorher MSM_BACKUP2_PATH setzen).
+	SecondSetupCommand = "docker compose --profile backup2 up -d --no-start mc-backup2 " + SecondRestoreContainer
 )
 
 func NewSecond(docker Docker, containers resolver, container string, log *slog.Logger) *Second {
@@ -51,6 +54,7 @@ func NewSecond(docker Docker, containers resolver, container string, log *slog.L
 // SecondStatus is the dashboard view. State "" = noch nie gelaufen.
 type SecondStatus struct {
 	Configured bool       `json:"configured"`
+	Restore    bool       `json:"restore"` // MSM kann von dort wiederherstellen
 	Running    bool       `json:"running"`
 	State      string     `json:"state"`
 	Time       time.Time  `json:"time"`
@@ -77,23 +81,32 @@ func (s *Second) save(st secondState) {
 	s.Set(secondKey, string(b))
 }
 
-func (s *Second) id() (string, bool) {
+func (s *Second) id() (string, bool) { return s.find(s.Container) }
+
+func (s *Second) find(name string) (string, bool) {
 	for _, c := range s.Containers.Containers() {
-		if c.Name == s.Container {
+		if c.Name == name {
 			return c.ID, true
 		}
 	}
 	return "", false
 }
 
+func (s *Second) copying() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
 // Status returns the current state and the last result.
 func (s *Second) Status() SecondStatus {
 	_, ok := s.id()
+	_, restore := s.find(s.restoreContainer)
 	st := s.load()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return SecondStatus{
-		Configured: ok, Running: s.running, State: st.State, Time: st.Time,
+		Configured: ok, Restore: restore, Running: s.running, State: st.State, Time: st.Time,
 		LastOK: st.LastOK, Message: st.Message, Command: SecondSetupCommand,
 	}
 }
@@ -153,6 +166,11 @@ func (s *Second) run(ctx context.Context, id string, resumed *time.Time) {
 	if resumed != nil {
 		started = *resumed
 	} else {
+		// die Kopie räumt am Ende alte Backups weg, erst zu Ende lesen lassen
+		for s.reading != nil && s.reading() {
+			time.Sleep(s.PollStep)
+		}
+		started = time.Now()
 		st := s.load()
 		st.Started = &started
 		s.save(st)

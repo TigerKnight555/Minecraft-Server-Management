@@ -269,6 +269,7 @@ func main() {
 			jobDir = filepath.Join(os.TempDir(), "msm-mock")
 		}
 		restore = backup.NewRestore(bd, coll, envOr("MSM_RESTORE_CONTAINER", "mc-restore"), jobDir, log)
+		restore.AddSecond(backup.SecondRestoreContainer, second)
 	}
 	// Spielerliste fürs Restore-Dropdown: MC-Datenverzeichnis read-only
 	mcDataDir := envOr("MSM_MC_DATA_DIR", "/mc/data")

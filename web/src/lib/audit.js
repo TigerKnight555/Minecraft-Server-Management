@@ -83,8 +83,8 @@ const TEXT = {
   'maintenance.delete': (d) => [`Wartungsfenster „${d}“ gelöscht`],
   'backup.restoretest': () => ['Restore-Test von Hand gestartet'],
   'backup.second': () => ['Kopie auf das zweite Backup-Ziel von Hand gestartet'],
-  'backup.restore': (d, p) => [`Spielerstand von ${p.spieler} zurückgesetzt`, p.backup === 'latest' ? 'neuestes Backup' : `Backup ${p.backup?.slice(0, 8)}`],
-  'backup.world.reset': (d, p) => ['Ganze Welt zurücksetzen gestartet', `Backup ${p.backup?.slice(0, 8)}`],
+  'backup.restore': (d, p) => [`Spielerstand von ${p.spieler} zurückgesetzt`, (p.backup === 'latest' ? 'neuestes Backup' : `Backup ${p.backup?.slice(0, 8)}`) + source(p)],
+  'backup.world.reset': (d, p) => ['Ganze Welt zurücksetzen gestartet', `Backup ${p.backup?.slice(0, 8)}${source(p)}`],
   'backup.world.undo': () => ['Zurücksetzen der Welt rückgängig gemacht'],
   'backup.world.discard': () => ['Alte Welt gelöscht'],
   'settings.discord': (d) => [d.startsWith('admin') ? 'Admin-Webhook geändert' : 'Discord-Webhook geändert'],
@@ -99,6 +99,8 @@ const TEXT = {
   'settings.clientpack': (d, p) => [`Client-Paket automatisch verschicken: ${p.autoversand === 'true' ? 'an' : 'aus'}`],
   'settings.backup': (d, p) => [`Monatlicher Restore-Test: ${p['restore-test'] === 'true' ? 'an' : 'aus'}`],
 }
+
+const source = (p) => (p.ziel === 'second' ? ' vom zweiten Ziel' : '')
 
 const FAILED = {
   'container.start': (p) => `${p.container} ließ sich nicht starten`,
