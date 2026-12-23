@@ -53,3 +53,14 @@ func (r *Restore) Exclusive() (func(), error) {
 
 // StartAndWait starts Minecraft and returns once it answers.
 func (w *World) StartAndWait(ctx context.Context) error { return w.startAndWait(ctx) }
+
+// Running reports whether the backup container is still busy, z. B. weil MSM
+// während der Sicherung neu gestartet wurde.
+func (r *Runner) Running(ctx context.Context) bool {
+	id, err := r.resolve()
+	if err != nil {
+		return false
+	}
+	det, err := r.docker.InspectContainer(ctx, id)
+	return err == nil && det.Running
+}

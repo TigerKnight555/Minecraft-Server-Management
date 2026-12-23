@@ -31,6 +31,9 @@ type Routine struct {
 	WaitDeadline        string `json:"waitDeadline"`        // … höchstens bis "HH:MM" (leer = 60 min)
 	ApplyStaged         bool   `json:"applyStaged"`         // gestagte Mod-Updates beim Neustart einspielen
 	WatchdogMinutes     int    `json:"watchdogMinutes"`     // nach Start auf Online warten (0 = aus)
+
+	CatchUp bool      `json:"catchUp"` // verpasste Läufe nachholen (Backup, angekündigter Neustart)
+	Settled time.Time `json:"-"`       // Termine bis hierher sind erledigt; pflegt der Scheduler
 }
 
 // RoutineRun is one execution record. Routines must never fail silently
@@ -79,16 +82,36 @@ CREATE INDEX IF NOT EXISTS idx_runs_routine ON routine_runs(routine_id, ts);
 			return err
 		}
 	}
+	// Nachholen: bestehende Backups machen mit, aber erst ab jetzt. Ein Update
+	// soll keinen alten Termin nachholen.
+	for _, m := range []struct{ add, fill string }{
+		{`ALTER TABLE routines ADD COLUMN settled INTEGER NOT NULL DEFAULT 0`, `UPDATE routines SET settled = strftime('%s','now')`},
+		{`ALTER TABLE routines ADD COLUMN catch_up INTEGER NOT NULL DEFAULT 0`, `UPDATE routines SET catch_up = 1 WHERE kind = 'backup'`},
+	} {
+		if _, err := s.db.Exec(m.add); err != nil {
+			if strings.Contains(err.Error(), "duplicate column") {
+				continue
+			}
+			return err
+		}
+		if _, err := s.db.Exec(m.fill); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 const routineCols = `id, name, cron, kind, payload, warn_minutes, enabled,
-	skip_if_players, wait_for_empty, wait_deadline, apply_staged, watchdog_minutes`
+	skip_if_players, wait_for_empty, wait_deadline, apply_staged, watchdog_minutes, catch_up, settled`
 
 func scanRoutine(scan func(...any) error) (Routine, error) {
 	var r Routine
+	var settled int64
 	err := scan(&r.ID, &r.Name, &r.Cron, &r.Kind, &r.Payload, &r.WarnMinutes, &r.Enabled,
-		&r.SkipIfPlayersOnline, &r.WaitForEmpty, &r.WaitDeadline, &r.ApplyStaged, &r.WatchdogMinutes)
+		&r.SkipIfPlayersOnline, &r.WaitForEmpty, &r.WaitDeadline, &r.ApplyStaged, &r.WatchdogMinutes, &r.CatchUp, &settled)
+	if settled > 0 {
+		r.Settled = time.Unix(settled, 0)
+	}
 	return r, err
 }
 
@@ -119,23 +142,28 @@ func (s *SQLite) GetRoutine(ctx context.Context, id int64) (Routine, error) {
 func (s *SQLite) CreateRoutine(ctx context.Context, r Routine) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO routines(name, cron, kind, payload, warn_minutes, enabled,
-			skip_if_players, wait_for_empty, wait_deadline, apply_staged, watchdog_minutes)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			skip_if_players, wait_for_empty, wait_deadline, apply_staged, watchdog_minutes, catch_up, settled)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.Name, r.Cron, r.Kind, r.Payload, r.WarnMinutes, r.Enabled,
-		r.SkipIfPlayersOnline, r.WaitForEmpty, r.WaitDeadline, r.ApplyStaged, r.WatchdogMinutes)
+		r.SkipIfPlayersOnline, r.WaitForEmpty, r.WaitDeadline, r.ApplyStaged, r.WatchdogMinutes, r.CatchUp, time.Now().Unix())
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
+// UpdateRoutine: Wer Zeitplan, Schalter oder Nachholen ändert, fängt neu an;
+// Termine von vorher werden nicht mehr nachgeholt.
 func (s *SQLite) UpdateRoutine(ctx context.Context, r Routine) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE routines SET name=?, cron=?, kind=?, payload=?, warn_minutes=?, enabled=?,
-			skip_if_players=?, wait_for_empty=?, wait_deadline=?, apply_staged=?, watchdog_minutes=?
+		`UPDATE routines SET
+			settled = CASE WHEN cron<>? OR enabled<>? OR catch_up<>? THEN ? ELSE settled END,
+			name=?, cron=?, kind=?, payload=?, warn_minutes=?, enabled=?,
+			skip_if_players=?, wait_for_empty=?, wait_deadline=?, apply_staged=?, watchdog_minutes=?, catch_up=?
 		 WHERE id=?`,
+		r.Cron, r.Enabled, r.CatchUp, time.Now().Unix(),
 		r.Name, r.Cron, r.Kind, r.Payload, r.WarnMinutes, r.Enabled,
-		r.SkipIfPlayersOnline, r.WaitForEmpty, r.WaitDeadline, r.ApplyStaged, r.WatchdogMinutes, r.ID)
+		r.SkipIfPlayersOnline, r.WaitForEmpty, r.WaitDeadline, r.ApplyStaged, r.WatchdogMinutes, r.CatchUp, r.ID)
 	if err != nil {
 		return err
 	}
@@ -147,6 +175,12 @@ func (s *SQLite) UpdateRoutine(ctx context.Context, r Routine) error {
 
 func (s *SQLite) DeleteRoutine(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM routines WHERE id = ?`, id)
+	return err
+}
+
+// SettleRoutine marks all slots up to `until` as done.
+func (s *SQLite) SettleRoutine(ctx context.Context, id int64, until time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE routines SET settled = ? WHERE id = ?`, until.Unix(), id)
 	return err
 }
 

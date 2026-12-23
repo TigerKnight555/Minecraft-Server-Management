@@ -116,13 +116,19 @@ func (s *Server) handleListRoutines(w http.ResponseWriter, r *http.Request) {
 	// next = nächster Lauf; fehlt bei abgeschalteten Routinen
 	type routineView struct {
 		storage.Routine
-		Next *time.Time `json:"next,omitempty"`
+		Next   *time.Time `json:"next,omitempty"`
+		Missed *time.Time `json:"missed,omitempty"` // wird nachgeholt
 	}
 	out := make([]routineView, 0, len(routines))
 	for _, rt := range routines {
 		v := routineView{Routine: rt}
 		if next, ok := scheduler.NextRun(rt.Cron, time.Now()); ok && rt.Enabled {
 			v.Next = &next
+		}
+		if s.sched != nil {
+			if slot := s.sched.Missed(rt, time.Now()); !slot.IsZero() {
+				v.Missed = &slot
+			}
 		}
 		out = append(out, v)
 	}
@@ -167,6 +173,9 @@ func validateRoutine(rt *storage.Routine) string {
 	stage2OK := rt.Kind == "announce-restart" || rt.Kind == "backup" || rt.Kind == "host-reboot"
 	if !stage2OK && (rt.SkipIfPlayersOnline || rt.WaitForEmpty || rt.ApplyStaged || rt.WatchdogMinutes != 0) {
 		return "Bedingungen, Update-Einspielen und Watchdog gibt es nur bei angekündigtem Neustart, Backup und Host-Reboot"
+	}
+	if rt.CatchUp && !scheduler.CanCatchUp(rt.Kind) {
+		return "Nachholen gibt es nur bei Backup und angekündigtem Neustart"
 	}
 	if rt.WatchdogMinutes < 0 || rt.WatchdogMinutes > 30 {
 		return "Watchdog muss zwischen 0 und 30 Minuten liegen"

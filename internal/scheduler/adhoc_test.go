@@ -25,7 +25,8 @@ func (s *adhocStore) GetRoutine(_ context.Context, id int64) (storage.Routine, e
 	}
 	return storage.Routine{}, fmt.Errorf("not found")
 }
-func (s *adhocStore) RecordRun(context.Context, storage.RoutineRun) error { s.runs++; return nil }
+func (s *adhocStore) SettleRoutine(context.Context, int64, time.Time) error { return nil }
+func (s *adhocStore) RecordRun(context.Context, storage.RoutineRun) error   { s.runs++; return nil }
 
 type adhocRCON struct{ cmds []string }
 
