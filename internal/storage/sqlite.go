@@ -1,5 +1,6 @@
 // Package storage persists metric samples in SQLite. Retention follows the
-// concept: raw samples for 48 h, per-minute means for 30 days.
+// concept: raw samples for 48 h, per-minute means for 30 days; minutes with
+// players are kept for a year (perf.go).
 package storage
 
 import (
@@ -68,6 +69,9 @@ CREATE TABLE IF NOT EXISTS samples_minute (
 		return err
 	}
 	if err := s.migrateLags(); err != nil {
+		return err
+	}
+	if err := s.migratePerf(); err != nil {
 		return err
 	}
 	return s.migrateRoutines()
@@ -156,6 +160,14 @@ func (s *SQLite) QuerySeries(ctx context.Context, series string, from, to time.T
 // Prune deletes data past retention; call it periodically (e.g. hourly).
 func (s *SQLite) Prune(ctx context.Context) error {
 	now := time.Now()
+	// erst übernehmen, dann löschen
+	if err := s.keepPerf(ctx); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM perf_minutes WHERE ts < ?`, now.Add(-perfRetention).Unix()); err != nil {
+		return err
+	}
 	if _, err := s.db.ExecContext(ctx,
 		`DELETE FROM samples_raw WHERE ts < ?`, now.Add(-rawRetention).Unix()); err != nil {
 		return err

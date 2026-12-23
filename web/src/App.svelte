@@ -164,7 +164,7 @@
   </header>
 
   {#if tab === 'perf'}
-    <Perf />
+    <Perf {go} />
   {:else if tab === 'routines'}
     <div class="panels"><Routines /></div>
   {:else if tab === 'backups'}

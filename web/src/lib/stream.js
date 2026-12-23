@@ -332,4 +332,5 @@ export const basepackRemove = () => apiFetch('/api/basepack', { method: 'DELETE'
 
 // --- Leistung ---
 export const perfStatus = () => apiFetch('/api/perf')
+export const perfReport = (change = 0) => apiFetch(`/api/perf/report?change=${change}`)
 export const perfLags = (days = 7) => apiFetch(`/api/perf/lags?days=${days}`)
