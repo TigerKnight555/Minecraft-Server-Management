@@ -9,7 +9,7 @@ export const GROUPS = [
   ['settings', 'Einstellungen'],
 ]
 const PREFIX = {
-  container: 'server', rcon: 'server', version: 'server', 'version-watch': 'server', system: 'server', server: 'server', player: 'server',
+  container: 'server', rcon: 'server', version: 'server', 'version-watch': 'server', system: 'server', server: 'server', player: 'server', loader: 'server',
   mods: 'mods', basepack: 'mods', backup: 'backup', routine: 'routine', maintenance: 'routine', settings: 'settings',
 }
 
@@ -48,6 +48,7 @@ const TEXT = {
   rcon: (d) => ['Befehl ausgeführt', d],
   'version.upgrade': (d, p) => [`Minecraft-Update auf ${p.ziel} gestartet`],
   'version-watch.check': (d) => ['Nach Minecraft-Updates gesucht', d && `Ziel: ${d}`],
+  'loader.changed': (d, p) => [`Fabric-Loader von ${p.von} auf ${p.auf} gewechselt`, 'automatisch beim Serverstart'],
   'system.selfupdate': (d, p) => [`MSM-Update auf ${p.tag} gestartet`],
   'server.live': (d) => {
     const [label, value] = d.split(/: (?=[^:]*$)/)

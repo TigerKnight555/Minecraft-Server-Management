@@ -163,6 +163,14 @@ var reServerJar = regexp.MustCompile(`^fabric-server-mc\.(.+)-loader\.(.+)-launc
 // das mit der neuesten Änderungszeit: das hat der Server zuletzt geladen.
 // "" = nicht gefunden.
 func DetectLoader(dataDir, mc string) string {
+	if mc == "" {
+		return ""
+	}
+	return newestLoader(dataDir, mc)
+}
+
+// newestLoader: mc "" = egal für welche MC-Version.
+func newestLoader(dataDir, mc string) string {
 	entries, err := os.ReadDir(dataDir)
 	if err != nil {
 		return ""
@@ -171,7 +179,7 @@ func DetectLoader(dataDir, mc string) string {
 	var newest time.Time
 	for _, e := range entries {
 		m := reServerJar.FindStringSubmatch(e.Name())
-		if m == nil || m[1] != mc || e.IsDir() {
+		if m == nil || (mc != "" && m[1] != mc) || e.IsDir() {
 			continue
 		}
 		info, err := e.Info()

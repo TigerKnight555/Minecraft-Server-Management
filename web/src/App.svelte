@@ -187,7 +187,7 @@
     <div class="tile {$mc?.online ? 'ok' : 'err'}">
       <div class="label">Minecraft</div>
       <div class="value">{$mc?.online ? 'Online' : 'Offline'}</div>
-      <div class="detail">{$mc?.version ?? ''} {$mc?.motd ? '· ' + $mc.motd : ''}</div>
+      <div class="detail">{[$mc?.version, $mc?.loader && `Fabric ${$mc.loader}`, $mc?.motd].filter(Boolean).join(' · ')}</div>
     </div>
 
     <div class="tile">

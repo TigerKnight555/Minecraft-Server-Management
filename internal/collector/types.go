@@ -50,6 +50,7 @@ type MCStatus struct {
 	Time          time.Time `json:"time"`
 	Online        bool      `json:"online"`
 	Version       string    `json:"version"`
+	Loader        string    `json:"loader,omitempty"` // Fabric-Loader laut Server-Ordner, auch wenn der Server aus ist
 	MOTD          string    `json:"motd"`
 	PlayersOnline int       `json:"playersOnline"`
 	PlayersMax    int       `json:"playersMax"`
