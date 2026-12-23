@@ -16,6 +16,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/collector"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/jvmstats"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mock"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/perfreport"
 )
 
 type fakePerf struct {
@@ -199,5 +200,25 @@ func TestDownsample(t *testing.T) {
 	short := in[:10]
 	if got := downsample(short, 1500, false); len(got) != 10 {
 		t.Errorf("kurze Reihe verändert: %d", len(got))
+	}
+}
+
+func TestPerfReport(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st := mock.NewStore()
+	h := New(Deps{Perf: &fakePerf{}, PerfHistory: st, Store: st, Log: log}).Handler()
+	rec := get(h, "/api/perf/report")
+	var r perfreport.Report
+	if err := json.NewDecoder(rec.Body).Decode(&r); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, %v", rec.Code, err)
+	}
+	if len(r.Levels) != 4 || len(r.Compare) != 5 || r.Compare[2].Result != "better" || r.Selected != -1 {
+		t.Errorf("report = %+v", r)
+	}
+	// nur mit Anmeldung
+	am := auth.NewManager("irgendein-hash", log)
+	h = New(Deps{Perf: &fakePerf{}, PerfHistory: st, Store: st, Auth: am, Log: log}).Handler()
+	if rec := get(h, "/api/perf/report"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("ohne Anmeldung: %d", rec.Code)
 	}
 }

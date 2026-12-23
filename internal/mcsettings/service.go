@@ -32,6 +32,8 @@ type Service struct {
 	Get   func(string) string
 	Set   func(string, string)
 
+	Failed func(reason string) // Änderung nicht übernommen, fürs Audit (nil = egal)
+
 	diffMu  sync.Mutex // Schwierigkeit setzen und nachziehen
 	writeMu sync.Mutex // eine Übergabedatei
 	stateMu sync.Mutex
@@ -147,24 +149,33 @@ func (s *Service) Status(ctx context.Context) Status {
 			}
 		}
 	}
+	if props, err := s.Values(ctx); err != nil {
+		st.PropsError = err.Error()
+	} else {
+		st.Props = props
+	}
+	return st
+}
+
+// Values liest die änderbaren Einträge aus server.properties.
+func (s *Service) Values(ctx context.Context) ([]PropValue, error) {
 	file, err := readProps(s.file())
 	if err != nil {
-		st.PropsError = "server.properties ist nicht lesbar: " + err.Error()
-		return st
+		return nil, fmt.Errorf("server.properties ist nicht lesbar: %w", err)
 	}
 	env, err := s.env(ctx)
 	if err != nil {
-		st.PropsError = "Der Minecraft-Container ist nicht lesbar: " + err.Error()
-		return st
+		return nil, fmt.Errorf("Der Minecraft-Container ist nicht lesbar: %w", err)
 	}
+	out := []PropValue{}
 	for _, p := range Props {
 		v, ok := file[p.Key]
 		if !ok {
 			v = p.Default
 		}
-		st.Props = append(st.Props, PropValue{p, v, lockedBy(env, p.env, p.Key)})
+		out = append(out, PropValue{p, v, lockedBy(env, p.env, p.Key)})
 	}
-	return st
+	return out, nil
 }
 
 // Die Datei wird überschrieben statt ersetzt: Besitzer und Rechte bleiben.
@@ -237,6 +248,9 @@ func (s *Service) Apply(ctx context.Context, values map[string]string) (changes 
 		show := strings.ReplaceAll(v, "\n", " / ")
 		if p.Kind == "bool" {
 			show = map[string]string{"true": "an", "false": "aus"}[v]
+		}
+		if p.Kind == "int" {
+			show = old + " → " + v
 		}
 		list = append(list, p.Label+": "+show)
 	}
@@ -380,6 +394,9 @@ func (s *Service) finish(restarted bool, err error) {
 	if err != nil {
 		s.Log.Error("server settings failed", "err", err)
 		res.Message = err.Error()
+		if s.Failed != nil {
+			s.Failed(res.Message)
+		}
 		s.Bus.Publish(events.Event{Type: events.TypeServerSettingsFailed, Severity: events.SevError,
 			Title: "⚠️ Server-Einstellungen nicht übernommen", Message: res.Message})
 	}

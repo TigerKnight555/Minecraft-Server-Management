@@ -70,6 +70,7 @@ type Server struct {
 	log               *slog.Logger
 	frontend          fs.FS      // embedded web/dist, may be nil in tests
 	perf              PerfSource // nil = Leistung-Tab aus
+	perfHistory       PerfHistory // nil = keine Auswertung
 	netDegraded       func() bool
 	nasConfigured     bool
 }
@@ -111,6 +112,7 @@ type Deps struct {
 	Bus               *events.Bus
 	Frontend          fs.FS
 	Perf              PerfSource  // jvmstats.Monitor; nil = Leistung-Routen aus
+	PerfHistory       PerfHistory // Minuten mit Spielern und Änderungen; nil = keine Auswertung
 	NetDegraded       func() bool // Internet gilt als instabil (watchers.Net)
 	NASConfigured     bool        // MSM_NAS_PATH gesetzt, NASOnline also aussagekräftig
 	Log               *slog.Logger
@@ -165,6 +167,7 @@ func New(d Deps) *Server {
 		log:               d.Log,
 		frontend:          d.Frontend,
 		perf:              d.Perf,
+		perfHistory:       d.PerfHistory,
 		netDegraded:       d.NetDegraded,
 		nasConfigured:     d.NASConfigured,
 	}
@@ -299,6 +302,9 @@ func (s *Server) Handler() http.Handler {
 	if s.perf != nil {
 		mux.HandleFunc("GET /api/perf", s.handlePerf)
 		mux.HandleFunc("GET /api/perf/lags", s.handlePerfLags)
+		if s.perfHistory != nil {
+			mux.HandleFunc("GET /api/perf/report", s.handlePerfReport)
+		}
 	}
 	if s.authmgr != nil {
 		mux.HandleFunc("POST /api/login", s.authmgr.HandleLogin)

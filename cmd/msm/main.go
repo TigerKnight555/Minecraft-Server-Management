@@ -129,6 +129,7 @@ func main() {
 		wan         collector.WANChecker
 		store       collector.Store
 		admin       api.AdminStore
+		perfHistory api.PerfHistory
 		modAPI      mods.ModrinthAPI
 		modProfiles []mods.Profile
 		// Wurzel des Client-Pakets; leer im Mock-Modus
@@ -141,7 +142,7 @@ func main() {
 		ms := mock.NewStore()
 		docker, controller = md, md
 		mc, rcon, host, wan = mock.NewMC(), mock.NewRCON(), mock.NewHost(), mock.NewWAN()
-		store, admin = ms, ms
+		store, admin, perfHistory = ms, ms, ms
 		modAPI = mock.NewModrinth()
 		profiles, err := mock.CreateFakeProfiles(filepath.Join(os.TempDir(), "msm-mock"))
 		if err != nil {
@@ -170,7 +171,7 @@ func main() {
 			os.Exit(1)
 		}
 		defer sq.Close()
-		store, admin = sq, sq
+		store, admin, perfHistory = sq, sq, sq
 		go pruneLoop(ctx, sq, log)
 
 		modAPI = modrinth.New()
@@ -581,7 +582,12 @@ func main() {
 			WarnMinutes: 5, WarnStep: time.Minute, PollStep: 5 * time.Second, OnlineTimeout: 20 * time.Minute,
 		}
 		go world.Resume(ctx)
-		serverSettings = &mcsettings.Service{World: world, Exec: rcon.Exec, Bus: bus, Log: log, Get: kvGet, Set: kvSet}
+		serverSettings = &mcsettings.Service{World: world, Exec: rcon.Exec, Bus: bus, Log: log, Get: kvGet, Set: kvSet,
+			Failed: func(reason string) {
+				if err := admin.Audit(context.WithoutCancel(ctx), storage.ActionServerPropsFailed, reason); err != nil {
+					log.Error("audit write failed", "err", err)
+				}
+			}}
 		go serverSettings.Resume(ctx)
 		go serverSettings.Watch(ctx)
 	}
@@ -736,6 +742,7 @@ func main() {
 			Bus:               bus,
 			Frontend:          frontend,
 			Perf:              perf,
+			PerfHistory:       perfHistory,
 			NetDegraded:       netWatch.Degraded,
 			NASConfigured:     *mockMode || os.Getenv("MSM_NAS_PATH") != "",
 			Log:               log,
