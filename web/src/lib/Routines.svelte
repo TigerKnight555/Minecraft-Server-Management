@@ -17,6 +17,7 @@
       name: '', kind: 'rcon', payload: '', warnMinutes: 5, enabled: true,
       skipIfPlayersOnline: false, waitForEmpty: false, waitDeadline: '',
       applyStaged: false, watchdogMinutes: 5,
+      catchUp: null, // null = Vorgabe des Typs
     }
   }
 
@@ -28,6 +29,8 @@
     'host-reboot': 'Host-Reboot (ganzes System)',
   }
   const stage2Kinds = ['announce-restart', 'backup', 'host-reboot']
+  const catchUpKinds = ['announce-restart', 'backup']
+  const catchUp = (f) => catchUpKinds.includes(f.kind) && (f.catchUp ?? f.kind === 'backup')
 
   async function refresh() {
     try {
@@ -69,6 +72,7 @@
         warnMinutes: stage2Kinds.includes(form.kind) ? Number(form.warnMinutes) : 0,
         watchdogMinutes: withWatchdog ? Number(form.watchdogMinutes) : 0,
         applyStaged: withWatchdog ? form.applyStaged : false,
+        catchUp: catchUp(form),
       }
       if (form.id) {
         await updateRoutine(payload)
@@ -95,6 +99,7 @@
     if (r.skipIfPlayersOnline) out.push('überspringt bei Spielern')
     if (r.waitForEmpty) out.push(`wartet auf leer${r.waitDeadline ? ` bis ${r.waitDeadline}` : ''}`)
     if (r.applyStaged) out.push('spielt Updates ein')
+    if (r.catchUp) out.push('holt Verpasstes nach')
     if (r.watchdogMinutes > 0) out.push(`prüft Start ${r.watchdogMinutes} min`)
     return out
   }
@@ -127,6 +132,8 @@
       error = err.message
     }
   }
+
+  const soon = (r) => r.next && new Date(r.next) - Date.now() < 2 * 3600e3 // wie catchUpAhead im Server
 
   function routineName(id) {
     return routines.find((r) => r.id === id)?.name ?? `#${id}`
@@ -195,6 +202,9 @@
           {#if form.kind !== 'host-reboot'}
             <label class="check"><input type="checkbox" bind:checked={form.applyStaged} /> Vorgemerkte Mod-Änderungen beim Neustart einspielen</label>
           {/if}
+          {#if catchUpKinds.includes(form.kind)}
+            <label class="check" title="War MSM zur geplanten Zeit aus oder wurde der Lauf übersprungen, läuft er, sobald 10 Minuten niemand spielt"><input type="checkbox" checked={catchUp(form)} onchange={(e) => (form.catchUp = e.target.checked)} /> Nachholen, wenn verpasst</label>
+          {/if}
         </div>
       {/if}
       <button type="submit">{form.id ? 'Speichern' : 'Anlegen'}</button>
@@ -215,6 +225,7 @@
             <td title={r.cron}>
               {describe(r.cron)}
               <div class="dim">{r.enabled ? (r.next ? `nächster Lauf: ${fmtNext(r.next)}` : '') : 'ausgeschaltet'}</div>
+              {#if r.missed}<div class="missed">verpasst: {fmtNext(r.missed)}. {soon(r) ? 'Der nächste Lauf steht bevor und übernimmt.' : 'Wird nachgeholt, sobald 10 Minuten niemand spielt.'}</div>{/if}
             </td>
             <td>
               {kindLabel[r.kind] ?? r.kind}: <span class="mono">{r.payload}</span>
@@ -295,6 +306,7 @@
   .rt-table tr.disabled td { opacity: 0.45; }
   .mono { font-family: ui-monospace, monospace; font-size: 0.8rem; }
   .dim { color: var(--text-dim); font-size: 0.8rem; }
+  .missed { color: var(--warn); font-size: 0.8rem; }
   .ok { color: var(--accent); font-weight: 600; }
   .bad { color: var(--err); font-weight: 600; }
   .rt-actions button {

@@ -17,6 +17,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/hostctl"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/jvmstats"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mock"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/scheduler"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/selfupdate"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/storage"
 )
@@ -53,6 +54,10 @@ func TestAttentionBackups(t *testing.T) {
 	bad := func(id int64, h int) storage.RoutineRun {
 		return storage.RoutineRun{RoutineID: id, Time: ago(h), Message: "kaputt"}
 	}
+	catch := nightly
+	catch.CatchUp, catch.Settled = true, ago(32)
+	caught := catch
+	caught.Settled = ago(7)
 	skipped := storage.RoutineRun{RoutineID: 1, Time: ago(8), OK: true, Message: "übersprungen: Wartungsfenster aktiv"}
 
 	for name, tc := range map[string]struct {
@@ -66,6 +71,9 @@ func TestAttentionBackups(t *testing.T) {
 		"heute Nacht ok":             {[]storage.Routine{nightly}, []storage.RoutineRun{ok(8)}, ""},
 		"letzte Nacht ausgefallen":   {[]storage.Routine{nightly}, []storage.RoutineRun{ok(32)}, "error:backup.stale"},
 		"übersprungen zählt nicht":   {[]storage.Routine{nightly}, []storage.RoutineRun{ok(32), skipped}, "error:backup.stale"},
+		"wird nachgeholt":            {[]storage.Routine{catch}, []storage.RoutineRun{ok(32)}, "info:backup.waiting.1"},
+		"nachgeholt":                 {[]storage.Routine{caught}, []storage.RoutineRun{ok(7)}, ""},
+		"wartet schon zu lange":      {[]storage.Routine{catch}, []storage.RoutineRun{ok(60)}, "error:backup.stale info:backup.waiting.1"},
 		"wöchentlich, 32 h her":      {[]storage.Routine{weekly}, []storage.RoutineRun{ok(32)}, ""},
 		"fehlgeschlagen":             {[]storage.Routine{nightly}, []storage.RoutineRun{ok(32), bad(1, 8)}, "error:backup.failed"},
 		"danach wieder ok":           {[]storage.Routine{nightly}, []storage.RoutineRun{bad(1, 8), ok(2)}, ""},
@@ -76,6 +84,7 @@ func TestAttentionBackups(t *testing.T) {
 		st := mock.NewStore()
 		st.Routines, st.Runs = tc.routines, tc.runs
 		srv.admin = st
+		srv.sched = scheduler.New(st, nil, nil, nil, srv.log)
 		if got := ids(srv.attention(context.Background(), now)); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
