@@ -236,6 +236,7 @@ func main() {
 	sched := scheduler.New(admin.(scheduler.RoutineStore), rcon, controller, coll, log)
 	sched.SetBus(bus)
 	sched.SetStateStore(kvSet)
+	sched.SetStateReader(kvGet)
 	mcState := func() collector.MCStatus { return coll.Snapshot().MC }
 	sched.SetMCStatus(mcState)
 
@@ -588,6 +589,7 @@ func main() {
 			return det.RestartCount, err
 		}, plannedDown)
 	}
+	go sched.RunCatchUp(ctx) // erst hier: Upgrade- und Wartungsprüfung sind verdrahtet
 	go crashWatch.Run(ctx)
 	go watchers.NewDown(coll, mcName,
 		// Wartungsfenster zählt als geplanter Ausfall — sonst folgte auf

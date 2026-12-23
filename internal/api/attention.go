@@ -287,6 +287,7 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 	}
 
 	hasBackup, backupFailed := false, false
+	waiting := false  // ein verpasstes Backup wird nachgeholt
 	var due time.Time // frühester Termin nach dem letzten gelungenen Backup
 	for _, r := range routines {
 		if !r.Enabled {
@@ -304,6 +305,12 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 			backupFailed = true
 			add(levelError, "backup.failed", "backups", "Letztes Backup fehlgeschlagen", when(run.Time, now)+": "+run.Message)
 		}
+		if s.sched != nil {
+			if slot := s.sched.Missed(r, now); !slot.IsZero() {
+				waiting = true
+				add(levelInfo, fmt.Sprintf("backup.waiting.%d", r.ID), "routines", "Verpasstes Backup wird nachgeholt", "Geplant war "+when(slot, now)+". MSM wartet, bis 10 Minuten niemand spielt.")
+			}
+		}
 		if next, ok := scheduler.NextRun(r.Cron, lastOK); ok && (due.IsZero() || next.Before(due)) {
 			due = next
 		}
@@ -314,7 +321,7 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 	case backupFailed:
 	case lastOK.IsZero():
 		add(levelWarn, "backup.first", "backups", "Noch kein Backup gelaufen", "Die Routine ist eingerichtet. Im Tab „Backups“ kannst du das erste sofort starten.")
-	case !due.IsZero() && now.After(due.Add(backupGrace)):
+	case !due.IsZero() && now.After(due.Add(backupGrace)) && !(waiting && now.Before(due.Add(24*time.Hour))):
 		add(levelError, "backup.stale", "backups", "Backup überfällig", "Letztes erfolgreiches Backup: "+when(lastOK, now))
 	}
 	if h := s.collector.Snapshot().Host; hasBackup && s.nasConfigured && !h.Time.IsZero() && !h.NASOnline {

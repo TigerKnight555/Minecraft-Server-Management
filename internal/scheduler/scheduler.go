@@ -28,6 +28,8 @@ type RoutineStore interface {
 	ListRoutines(ctx context.Context) ([]storage.Routine, error)
 	GetRoutine(ctx context.Context, id int64) (storage.Routine, error)
 	RecordRun(ctx context.Context, run storage.RoutineRun) error
+	// SettleRoutine: alle Termine bis dahin sind erledigt (siehe catchup.go)
+	SettleRoutine(ctx context.Context, id int64, until time.Time) error
 }
 
 // resolver maps container names to IDs (the collector already knows them).
@@ -73,10 +75,15 @@ type Scheduler struct {
 	backup   BackupRunner
 	reboot   RebootSignaler
 	// maintActive: Routinen laufen nicht in Wartungsfenster hinein —
-	// sichtbar übersprungen, nie still (v1: kein Vorziehen/Nachholen)
+	// sichtbar übersprungen, nie still
 	maintActive func() bool
 	// stateSet persistiert Kleinigkeiten über Reboots (app_state in SQLite)
 	stateSet func(key, value string)
+	stateGet func(key string) string
+
+	emptySince time.Time // seit wann niemand spielt (nur RunCatchUp)
+	wasOnline  bool      // antwortete Minecraft beim letzten Takt (nur RunCatchUp)
+	resuming   time.Time // seit wann ein abgebrochener Lauf aufgeräumt wird (nur RunCatchUp)
 
 	// warnStep is 1 minute in production; tests shrink it.
 	warnStep time.Duration
@@ -257,7 +264,7 @@ func (s *Scheduler) RunNow(ctx context.Context, routineID int64) {
 		s.log.Error("routine vanished", "id", routineID, "err", err)
 		return
 	}
-	s.run(ctx, r)
+	s.run(ctx, r, time.Time{})
 }
 
 // RunAdhoc executes a routine definition that is not stored (z. B.
@@ -268,10 +275,12 @@ func (s *Scheduler) RunAdhoc(ctx context.Context, r storage.Routine) {
 		ctx = context.Background()
 	}
 	r.ID = 0
-	s.run(ctx, r)
+	s.run(ctx, r, time.Time{})
 }
 
-func (s *Scheduler) run(ctx context.Context, r storage.Routine) {
+// run: missed ist der verpasste Termin, den dieser Lauf nachholt (zero =
+// normaler Lauf). Meldet, ob der Lauf übersprungen wurde.
+func (s *Scheduler) run(ctx context.Context, r storage.Routine, missed time.Time) (wasSkipped bool) {
 	var err error
 	s.log.Info("routine started", "name", r.Name, "kind", r.Kind)
 	var msg string
@@ -291,6 +300,10 @@ func (s *Scheduler) run(ctx context.Context, r storage.Routine) {
 			s.active.Store(nil)
 		}
 	}
+	if err != nil && ctx.Err() != nil && r.CatchUp && missed.IsZero() {
+		s.log.Warn("routine interrupted, will be caught up", "name", r.Name, "err", err)
+		return false
+	}
 	run := storage.RoutineRun{RoutineID: r.ID, Time: time.Now(), OK: err == nil, Message: msg}
 	var skipped errSkipped
 	// Discord-Texte spielertauglich halten (der Channel ist für alle) —
@@ -301,6 +314,10 @@ func (s *Scheduler) run(ctx context.Context, r storage.Routine) {
 		run.OK = true
 		run.Message = "übersprungen: " + skipped.reason
 		s.log.Info("routine skipped", "name", r.Name, "reason", skipped.reason)
+		wasSkipped = true
+		if !missed.IsZero() {
+			break // vom Nachholen wissen die Spieler nichts
+		}
 		s.bus.Publish(events.Event{
 			Type: events.TypeRoutineSkipped, Severity: events.SevInfo,
 			Title:   "⏭️ " + r.Name + " verschoben",
@@ -344,9 +361,18 @@ func (s *Scheduler) run(ctx context.Context, r storage.Routine) {
 	if r.ID == 0 {
 		return // Ad-hoc-Lauf: keine Historie
 	}
+	if !missed.IsZero() {
+		run.Message = "nachgeholt (geplant " + missed.Format("02.01. 15:04") + "): " + run.Message
+	}
+	if !wasSkipped && ctx.Err() == nil {
+		if err := s.store.SettleRoutine(ctx, r.ID, run.Time); err != nil {
+			s.log.Error("settle routine failed", "routine", r.Name, "err", err)
+		}
+	}
 	if err := s.store.RecordRun(ctx, run); err != nil {
 		s.log.Error("record run failed", "routine", r.Name, "err", err)
 	}
+	return
 }
 
 // NextApply returns the earliest enabled routine that applies staged mod
@@ -495,7 +521,7 @@ func (s *Scheduler) announceRestart(ctx context.Context, r storage.Routine) (str
 		if s.applier == nil {
 			return "", fmt.Errorf("'Updates einspielen' braucht die Mod-Verwaltung (nicht verdrahtet)")
 		}
-		if err := s.controller.StopContainer(ctx, id); err != nil {
+		if err := s.stopServer(ctx, id, r.Payload); err != nil {
 			return "", fmt.Errorf("stop %s: %w", r.Payload, err)
 		}
 		label, n, err := s.applier.ApplyStaged("server")
@@ -507,7 +533,7 @@ func (s *Scheduler) announceRestart(ctx context.Context, r storage.Routine) (str
 			steps = append(steps, "keine gestagten Updates")
 		case err != nil:
 			// Server nicht liegen lassen: trotz Fehlschlag wieder starten
-			if startErr := s.controller.StartContainer(ctx, id); startErr != nil {
+			if startErr := s.startServer(ctx, id); startErr != nil {
 				return "", fmt.Errorf("updates einspielen: %v; start danach AUCH fehlgeschlagen: %w", err, startErr)
 			}
 			// ApplyStaged kann mittendrin abbrechen — kein „alter Stand" versprechen
@@ -515,7 +541,7 @@ func (s *Scheduler) announceRestart(ctx context.Context, r storage.Routine) (str
 		default:
 			steps = append(steps, fmt.Sprintf("%d Updates eingespielt (Backup %s)", n, label))
 		}
-		if err := s.controller.StartContainer(ctx, id); err != nil {
+		if err := s.startServer(ctx, id); err != nil {
 			return "", fmt.Errorf("start %s: %w", r.Payload, err)
 		}
 	} else {
@@ -592,7 +618,7 @@ func (s *Scheduler) backupChain(ctx context.Context, r storage.Routine) (string,
 				s.log.Warn("save-all before backup failed", "err", err)
 			}
 		}
-		if err := s.controller.StopContainer(ctx, id); err != nil {
+		if err := s.stopServer(ctx, id, r.Payload); err != nil {
 			return "", fmt.Errorf("stop %s: %w", r.Payload, err)
 		}
 		steps = append(steps, "Server gestoppt")
@@ -630,7 +656,7 @@ func (s *Scheduler) backupChain(ctx context.Context, r storage.Routine) (string,
 	// Server IMMER wieder starten, wenn wir ihn gestoppt haben — auch wenn
 	// Backup oder Update-Tausch fehlgeschlagen sind
 	if running {
-		if err := s.controller.StartContainer(ctx, id); err != nil {
+		if err := s.startServer(ctx, id); err != nil {
 			if backupErr != nil {
 				return "", fmt.Errorf("%v; Start danach AUCH fehlgeschlagen: %w", backupErr, err)
 			}

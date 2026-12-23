@@ -533,6 +533,17 @@ func (s *Store) DeleteRoutine(_ context.Context, id int64) error {
 	return nil
 }
 
+func (s *Store) SettleRoutine(_ context.Context, id int64, until time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.Routines {
+		if s.Routines[i].ID == id {
+			s.Routines[i].Settled = until
+		}
+	}
+	return nil
+}
+
 func (s *Store) RecordRun(_ context.Context, run storage.RoutineRun) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
