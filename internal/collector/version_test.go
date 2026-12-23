@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"testing"
@@ -47,5 +48,21 @@ func TestVersionStorePersistsVersionSeenBeforeWiring(t *testing.T) {
 	}
 	if got := c.MCVersion(); got != "26.2" {
 		t.Errorf("MCVersion = %q, want 26.2 (live schlägt Store)", got)
+	}
+}
+
+type offlineMC struct{}
+
+func (offlineMC) Status(context.Context) (MCStatus, error) {
+	return MCStatus{}, errors.New("connection refused")
+}
+
+// Startet der Server nicht mehr, muss der Loader trotzdem sichtbar sein.
+func TestLoaderShownWhileOffline(t *testing.T) {
+	c := New(Config{}, nil, offlineMC{}, nil, nil, nil, quietLog())
+	c.SetLoader(func() string { return "0.20.1" })
+	c.pollMC(context.Background())
+	if mc := c.Snapshot().MC; mc.Online || mc.Loader != "0.20.1" {
+		t.Errorf("mc = %+v, want offline mit Loader 0.20.1", mc)
 	}
 }

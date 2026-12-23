@@ -39,7 +39,8 @@ Homeserver getestet.
 
 - **Dashboard:** Live-Status von Server, Spielern, TPS, RAM/CPU,
   Internetqualität, NAS und Containern; Verlaufs-Charts, Live-Logs,
-  RCON-Konsole, Audit-Log
+  RCON-Konsole, Audit-Log; die Version des Fabric-Loaders samt Eintrag im
+  Audit-Log, wenn der Server beim Start einen neuen geholt hat
 - **Leistung:** zeigt, warum der Server laggt — Auslastung der Java-Threads
   (vor allem des Server-Threads, der die Spielwelt auf einem Kern rechnet),
   echter Heap und GC-Pausen aus dem GC-Log der JVM, MSPT; Graphen über

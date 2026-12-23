@@ -18,6 +18,7 @@ test('übersetzt typische Einträge', () => {
   assert.deepEqual(player('kick Steve: Grund: a=b'), ['Steve gekickt', 'Grund: a=b'])
   assert.deepEqual(player('whitelist-on: Steve, Alex'), ['Whitelist eingeschaltet', 'Steve, Alex'])
   assert.equal(player('whitelist-off')[0], 'Whitelist ausgeschaltet')
+  assert.deepEqual(d('loader.changed', 'von=0.19.4 auf=0.20.1'), { group: 'server', failed: false, text: 'Fabric-Loader von 0.19.4 auf 0.20.1 gewechselt', detail: 'automatisch beim Serverstart' })
   assert.equal(d('settings.clientpack', 'autoversand=false').text, 'Client-Paket automatisch verschicken: aus')
 })
 

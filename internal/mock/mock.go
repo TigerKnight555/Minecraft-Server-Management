@@ -640,6 +640,10 @@ func CreateFakeWorld(base string) (string, error) {
 	if err := os.WriteFile(filepath.Join(dataDir, "usercache.json"), data, 0o644); err != nil {
 		return "", err
 	}
+	// Loader-Anzeige: MSM liest die Version aus dem Dateinamen
+	if err := os.WriteFile(filepath.Join(dataDir, "fabric-server-mc.1.21.1-loader.0.19.4-launcher.2.0.1.jar"), nil, 0o644); err != nil {
+		return "", err
+	}
 	return dataDir, nil
 }
 
