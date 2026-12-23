@@ -207,12 +207,30 @@ func TestApplyRollsBackWhenServerDoesNotStart(t *testing.T) {
 	g := newRig(t)
 	before := g.text(t)
 	g.badStart = 2 // erst der zweite Start klappt
+	failed := ""
+	g.Failed = func(reason string) { failed = reason }
 	st := g.apply(t, map[string]string{"max-players": "7"})
 	if st.Last.OK || !strings.Contains(st.Last.Message, "alten Einstellungen sind wieder da") || g.text(t) != before || g.starts != 2 {
 		t.Errorf("%+v starts=%d\n%s", st.Last, g.starts, g.text(t))
 	}
+	if failed != st.Last.Message {
+		t.Errorf("Audit erfährt nichts vom Fehlschlag: %q", failed)
+	}
 	if ev := <-g.ev; !events.AdminOnly(ev.Type) {
 		t.Errorf("%s geht an Spieler", ev.Type)
+	}
+}
+
+func TestApplyDescribesChange(t *testing.T) {
+	g := newRig(t)
+	g.docker.StopContainer(context.Background(), mcID)
+	g.apply(t, map[string]string{"view-distance": "32"})
+	changes, err := g.Apply(context.Background(), map[string]string{"view-distance": "12", "allow-flight": "true"})
+	if err != nil || changes != "Sichtweite: 32 → 12, Fliegen erlauben: an" {
+		t.Errorf("%q, %v", changes, err)
+	}
+	for i := 0; i < 1000 && g.Active(); i++ {
+		time.Sleep(2 * time.Millisecond)
 	}
 }
 

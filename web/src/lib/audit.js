@@ -54,6 +54,7 @@ const TEXT = {
     const [label, value] = d.split(/: (?=[^:]*$)/)
     return [`${label} geändert`, VALUE[value] ?? value]
   },
+  'server.props.failed': (d) => ['Server-Einstellungen nicht übernommen', d],
   'server.props': (d) => ['Server-Einstellungen geändert, mit Neustart', d],
   player: (d) => {
     const [, action, name, extra] = d.match(/^(\S+?)(?: ([^:]+))?(?:: (.*))?$/s) ?? []

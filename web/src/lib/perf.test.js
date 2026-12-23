@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { GiB } from './chartdata.js'
-import { fmtNum, fmtHeap, msptClass, fmtDuration, triggerLabel, threadHint, lagBands, lagWindow } from './perf.js'
+import { fmtMinutes, fmtNum, fmtHeap, msptClass, fmtDuration, triggerLabel, threadHint, lagBands, lagWindow } from './perf.js'
 
 test('fmtNum: deutsches Komma, höchstens eine Nachkommastelle', () => {
   assert.equal(fmtNum(5.24), '5,2')
@@ -19,6 +19,12 @@ test('msptClass: grün < 40, gelb < 50, rot ab 50', () => {
   assert.equal(msptClass(49.9), 'warn')
   assert.equal(msptClass(50), 'err')
   assert.equal(msptClass(null), '')
+})
+
+test('fmtMinutes', () => {
+  assert.equal(fmtMinutes(45), '45 min')
+  assert.equal(fmtMinutes(120), '2 h')
+  assert.equal(fmtMinutes(185), '3 h 5 min')
 })
 
 test('fmtDuration', () => {

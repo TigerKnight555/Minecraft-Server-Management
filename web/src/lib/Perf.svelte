@@ -1,8 +1,11 @@
 <script>
   import { onMount } from 'svelte'
   import Chart from './Chart.svelte'
+  import PerfReport from './PerfReport.svelte'
   import { perf, mc, perfStatus, perfLags } from './stream.js'
   import { fmtNum, fmtHeap, msptClass, fmtDuration, triggerLabel, threadHint, lagBands, lagWindow } from './perf.js'
+
+  let { go } = $props()
 
   const GC_LINE = 'JVM_XX_OPTS: "-Xlog:gc:file=/data/logs/gc.log:time,uptime:filecount=5,filesize=10m"'
 
@@ -49,6 +52,8 @@
   const fmtTime = (iso) =>
     new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 </script>
+
+<PerfReport {go} />
 
 {#if p?.openLag}
   <div class="lag-now">Lag läuft gerade · {p.openLag.diagnosis || 'Ursache wird ermittelt'}</div>

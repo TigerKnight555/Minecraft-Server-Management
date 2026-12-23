@@ -22,6 +22,16 @@ export function fmtDuration(start, end) {
   return `${Math.floor(s / 60)} min ${s % 60} s`
 }
 
+// Messzeit: „45 min", „3 h 5 min"
+export function fmtMinutes(n) {
+  const h = Math.floor(n / 60)
+  if (!h) return `${n} min`
+  return n % 60 ? `${h} h ${n % 60} min` : `${h} h`
+}
+
+export const LEVEL = { good: ['gut', 'ok'], tight: ['knapp', 'warn'], full: ['überlastet', 'err'], few: ['wenig Daten', ''] }
+export const RESULT = { better: ['besser', 'ok'], same: ['gleich', ''], worse: ['schlechter', 'err'], few: ['wenig Daten', ''] }
+
 const TRIGGERS = { mspt: 'MSPT', gc: 'GC-Pause', cpu: 'Server-Thread' }
 export const triggerLabel = (t) => TRIGGERS[t] ?? t
 

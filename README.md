@@ -49,6 +49,10 @@ Homeserver getestet.
   niemand zuschaut. Dafür fragt MSM den MC-Status (spark-TPS/Tick per RCON)
   dauerhaft alle 10 s ab, auch ohne offenes Dashboard. Das GC-Log braucht
   ein vorhandenes `<MC_DATA_PATH>/logs` (siehe INSTALL.md)
+- **Leistungs-Auswertung:** sagt im Tab „Leistung", ab wie vielen Spielern der
+  Server überlastet ist, und schlägt passende Werte für Sichtweite und
+  Simulationsweite vor. Nach einer Änderung zeigt sie im Vergleich bei gleicher
+  Spielerzahl, ob es geholfen hat; Minuten mit Spielern bleiben dafür ein Jahr
 - **„Was ist los?":** ganz oben im Dashboard steht, was gerade Aufmerksamkeit
   braucht (Ausfall, überfälliges Backup, Lags, volle Platte, Updates), mit
   Sprung zum passenden Tab
