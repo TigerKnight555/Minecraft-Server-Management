@@ -228,3 +228,27 @@ func TestAdminWebhookMustDiffer(t *testing.T) {
 		t.Errorf("Spieler-Webhook auf Admin-Channel: %d", rec.Code)
 	}
 }
+
+func TestSaveLimitsAndRoutes(t *testing.T) {
+	srv, db := settingsServer(t)
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{`{"limits":{"disk":30,"mem":95,"rtt":80,"loss":2,"lags":3}}`, 400},
+		{`{"limits":{"disk":80}}`, 400}, // unvollständig
+		{`{"limits":{"disk":80,"mem":95,"rtt":80,"loss":2,"lags":3}}`, 200},
+		{`{"discordRoutes":{"resources":"admin"}}`, 400}, // noch kein Admin-Webhook
+		{`{"discordRoutes":{"resources":"quatsch"}}`, 400},
+		{`{"discordRoutes":{"mods":"off"}}`, 200},
+		{`{"discordAdminWebhook":"https://discord.com/api/webhooks/2/y"}`, 200},
+		{`{"discordRoutes":{"resources":"admin"}}`, 200},
+	} {
+		if rec := putSettings(srv, tc.body); rec.Code != tc.code {
+			t.Errorf("%s = %d %s, want %d", tc.body, rec.Code, rec.Body, tc.code)
+		}
+	}
+	if srv.settings.Limits().DiskPct != 80 || db[settings.KeyDiscordRoutes] != `{"mods":"off","resources":"admin"}` {
+		t.Errorf("db = %v", db)
+	}
+}

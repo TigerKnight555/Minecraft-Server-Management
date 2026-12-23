@@ -62,6 +62,7 @@ const (
 	TypeRestoreTestFailed  = "admin.restoretest.failed"
 	TypeWorldRestoreFailed = "admin.restore.world.failed"
 	TypeSelfBackupFailed   = "admin.backup.self.failed"
+	TypeSecondBackupFailed = "admin.backup.second.failed"
 	TypeSelfUpdateFailed   = "admin.selfupdate.failed"
 	TypeAdminTest          = "admin.test" // Testnachricht
 

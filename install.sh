@@ -137,6 +137,15 @@ ask_opt NAS "NAS-Mountpoint für Backups (leer = Backups später einrichten)" \
   "systemd-Automount steht im README, Abschnitt 'Backups'. Kann leer bleiben."
 case "$NAS" in ''|/*) ;; *) die "NAS-Pfad muss absolut sein (mit / beginnen)";; esac
 
+NAS2=""
+if [ -n "$NAS" ]; then
+  ask_opt NAS2 "Zweites Backup-Ziel (leer = nur das NAS)" \
+    "$(env_or MSM_BACKUP2_PATH)" \
+    "Eingehängtes eigenes Laufwerk, z. B. eine USB-Platte (/mnt/mc-backups2)." \
+    "MSM kopiert jedes Backup zusätzlich dorthin. Kann leer bleiben."
+  case "$NAS2" in ''|/*) ;; *) die "Pfad muss absolut sein (mit / beginnen)";; esac
+fi
+
 RESTIC_PW="$(env_or RESTIC_PASSWORD)"
 if [ -n "$NAS" ] && [ -z "$RESTIC_PW" ]; then
   RESTIC_PW="$(openssl rand -base64 32)"
@@ -163,6 +172,7 @@ set_env MC_CLIENT_PACK_PATH "$CLIENT_PACK"
 set_env MSM_BIND_ADDR "$BIND"
 set_env MSM_RCON_PASSWORD "$RCON_PW"
 set_env MSM_NAS_PATH "$NAS"
+set_env MSM_BACKUP2_PATH "$NAS2"
 [ -n "$RESTIC_PW" ] && set_env RESTIC_PASSWORD "$RESTIC_PW"
 set_env DOCKER_GID "$(getent group docker | cut -d: -f3)"
 set_env MC_GID "$(id -g)"
@@ -194,6 +204,10 @@ docker compose up -d
 if [ -n "$NAS" ]; then
   docker compose --profile backup up -d --no-start mc-backup mc-restore
   echo "OK: Backup-/Restore-Container angelegt (startet MSM bei Bedarf)"
+  if [ -n "$NAS2" ]; then
+    docker compose --profile backup2 up -d --no-start mc-backup2
+    echo "OK: Container für das zweite Backup-Ziel angelegt"
+  fi
 fi
 
 echo

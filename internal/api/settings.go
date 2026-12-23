@@ -14,6 +14,7 @@ import (
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/modpack"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/notify"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/settings"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/watchers"
 )
 
 // handleGetSettings returns status AND plaintext values — bewusste
@@ -42,6 +43,9 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 
 		AutoPublish *bool `json:"autoPublish"`
 		RestoreTest *bool `json:"restoreTest"`
+
+		Limits        *watchers.Limits  `json:"limits"`
+		DiscordRoutes map[string]string `json:"discordRoutes"` // nur geänderte Gruppen
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid json")
@@ -139,6 +143,44 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			s.settings.SetRestoreTest(on)
 			s.audit(r.Context(), "settings.backup", fmt.Sprintf("restore-test=%v", on))
 		})
+	}
+
+	if req.Limits != nil && *req.Limits != s.settings.Limits() {
+		l := *req.Limits
+		if err := l.Check(); err != nil {
+			httpError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writes = append(writes, func() {
+			s.settings.SetLimits(l)
+			s.audit(r.Context(), "settings.limits", fmt.Sprintf("festplatte=%d%% speicher=%d%% ping=%dms verlust=%d%% lags=%d", l.DiskPct, l.MemPct, l.RTTMs, l.LossPct, l.Lags))
+		})
+	}
+	if len(req.DiscordRoutes) > 0 {
+		routes := s.settings.DiscordRoutes()
+		var changes []string
+		for _, g := range notify.Groups {
+			route, ok := req.DiscordRoutes[g.ID]
+			if !ok || route == routes[g.ID] {
+				continue
+			}
+			if !notify.ValidRoute(route) {
+				httpError(w, http.StatusBadRequest, "unbekannte Zustellung für „"+g.Label+"“")
+				return
+			}
+			if (route == notify.RouteAdmin || route == notify.RouteBoth) && !s.settings.AdminChannel() {
+				httpError(w, http.StatusBadRequest, "Dafür muss zuerst ein Admin-Webhook eingetragen und gespeichert sein")
+				return
+			}
+			routes[g.ID] = route
+			changes = append(changes, g.Label+": "+map[string]string{"players": "Spieler", "admin": "Admin", "both": "beide", "off": "aus"}[route])
+		}
+		if len(changes) > 0 {
+			writes = append(writes, func() {
+				s.settings.SetDiscordRoutes(routes)
+				s.audit(r.Context(), "settings.discord.routes", strings.Join(changes, ", "))
+			})
+		}
 	}
 
 	// Phase 2: erst nach vollständiger Prüfung persistieren.

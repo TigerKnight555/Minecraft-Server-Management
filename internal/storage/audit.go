@@ -34,12 +34,13 @@ func (s *SQLite) Audit(ctx context.Context, action, detail string) error {
 	return err
 }
 
-func (s *SQLite) RecentAudit(ctx context.Context, limit int) ([]AuditEntry, error) {
+// RecentAudit returns the newest entries, with before > 0 only older ones.
+func (s *SQLite) RecentAudit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, ts, action, detail FROM audit_log ORDER BY id DESC LIMIT ?`, limit)
+		`SELECT id, ts, action, detail FROM audit_log WHERE ? <= 0 OR id < ? ORDER BY id DESC LIMIT ?`, before, before, limit)
 	if err != nil {
 		return nil, err
 	}

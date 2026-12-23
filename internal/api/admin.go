@@ -20,7 +20,7 @@ import (
 // AdminStore is the persistence surface for Phase-2 features.
 type AdminStore interface {
 	Audit(ctx context.Context, action, detail string) error
-	RecentAudit(ctx context.Context, limit int) ([]storage.AuditEntry, error)
+	RecentAudit(ctx context.Context, before int64, limit int) ([]storage.AuditEntry, error)
 	ListRoutines(ctx context.Context) ([]storage.Routine, error)
 	GetRoutine(ctx context.Context, id int64) (storage.Routine, error)
 	CreateRoutine(ctx context.Context, r storage.Routine) (int64, error)
@@ -229,17 +229,26 @@ func (s *Server) handleUpdateRoutine(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rt)
 }
 
+// routineName: im Audit hilft der Name, nicht die Nummer.
+func (s *Server) routineName(ctx context.Context, id int64) string {
+	if rt, err := s.admin.GetRoutine(ctx, id); err == nil && rt.Name != "" {
+		return rt.Name
+	}
+	return strconv.FormatInt(id, 10)
+}
+
 func (s *Server) handleDeleteRoutine(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	name := s.routineName(r.Context(), id)
 	if err := s.admin.DeleteRoutine(r.Context(), id); err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.audit(r.Context(), "routine.delete", strconv.FormatInt(id, 10))
+	s.audit(r.Context(), "routine.delete", name)
 	s.reloadScheduler(r.Context())
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -266,7 +275,7 @@ func (s *Server) handleRunRoutine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.audit(r.Context(), "routine.run-now", strconv.FormatInt(id, 10))
+	s.audit(r.Context(), "routine.run-now", s.routineName(r.Context(), id))
 	go s.sched.RunNow(context.Background(), id)
 	writeJSON(w, http.StatusAccepted, map[string]bool{"started": true})
 }
@@ -330,17 +339,28 @@ func (s *Server) handleCreateWindow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
 
+func (s *Server) windowName(ctx context.Context, id int64) string {
+	windows, _ := s.admin.ListWindows(ctx)
+	for _, w := range windows {
+		if w.ID == id && w.Name != "" {
+			return w.Name
+		}
+	}
+	return strconv.FormatInt(id, 10)
+}
+
 func (s *Server) handleEndWindow(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	name := s.windowName(r.Context(), id)
 	if err := s.admin.EndWindowNow(r.Context(), id); err != nil {
 		httpError(w, http.StatusNotFound, "Fenster nicht gefunden oder schon beendet")
 		return
 	}
-	s.audit(r.Context(), "maintenance.end-now", strconv.FormatInt(id, 10))
+	s.audit(r.Context(), "maintenance.end-now", name)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -350,11 +370,12 @@ func (s *Server) handleDeleteWindow(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	name := s.windowName(r.Context(), id)
 	if err := s.admin.DeleteWindow(r.Context(), id); err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.audit(r.Context(), "maintenance.delete", strconv.FormatInt(id, 10))
+	s.audit(r.Context(), "maintenance.delete", name)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -504,8 +525,10 @@ func (s *Server) handleRecentRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, runs)
 }
 
+// handleAudit returns 200 entries, newest first; ?before=<id> blättert zurück.
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.admin.RecentAudit(r.Context(), 100)
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	entries, err := s.admin.RecentAudit(r.Context(), before, 200)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return

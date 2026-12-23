@@ -51,6 +51,9 @@ Homeserver getestet.
 - **„Was ist los?":** ganz oben im Dashboard steht, was gerade Aufmerksamkeit
   braucht (Ausfall, überfälliges Backup, Lags, volle Platte, Updates), mit
   Sprung zum passenden Tab
+- **Meldungen nach Wunsch:** Warnschwellen sind einstellbar, und je Art der
+  Discord-Meldung lässt sich wählen, ob Spieler, nur der Admin, beide oder
+  niemand sie bekommt
 - **Routinen:** zeitgesteuerte Abläufe (Cron) für Backups, Host-Reboots,
   angekündigte Neustarts mit Spieler-Countdown und RCON-Befehle; mit
   Bedingungen wie „überspringen, wenn Spieler online" oder „auf leeren
@@ -60,7 +63,8 @@ Homeserver getestet.
   nach bestandenem Integritäts-Check; Wiederherstellung einzelner
   Spielerstände oder der ganzen Welt aus einem wählbaren Zeitpunkt, mit
   Rückweg zur vorherigen Welt; monatlicher Restore-Test,
-  dessen Meldungen nur der Admin bekommt
+  dessen Meldungen nur der Admin bekommt; auf Wunsch eine zweite Kopie auf
+  einem weiteren Laufwerk
 - **Mod-Verwaltung:** Update-Prüfung gegen Modrinth per Datei-Hash, Staging
   mit Verifikation, Rollback; getrennte Profile für Server-Mods und das
   Client-Paket

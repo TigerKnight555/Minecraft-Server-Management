@@ -6,6 +6,7 @@
     mc, listRoutines, recentRuns, runRoutine,
     listSnapshots, listRestorePlayers, playerVersions, restorePlayer,
     restoreTestStatus, startRestoreTest, selfBackupStatus,
+    secondBackupStatus, startSecondBackup,
     worldStatus, resetWorld, undoWorld, discardWorld, getSettings, saveSettings,
   } from './stream.js'
   import { describe, fmtNext } from './schedule.js'
@@ -41,6 +42,19 @@
     if (test?.last && new Date(test.next) > new Date()) return `Nächster Test: nach dem ersten Backup ab ${new Date(test.next).toLocaleDateString('de-DE')}.`
     return 'Nächster Test: nach dem nächsten Backup.'
   })
+
+  // Kopie auf ein zweites Ziel
+  let second = $state(null)
+  let secondError = $state('')
+  const loadSecond = () => secondBackupStatus().then((s) => (second = s)).catch(() => {})
+  async function copyNow() {
+    secondError = ''
+    try {
+      second = await startSecondBackup()
+    } catch (err) {
+      secondError = err.message
+    }
+  }
 
   // Ganze Welt zurücksetzen
   let world = $state(null)
@@ -104,6 +118,7 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
   async function loadStatus() {
     loadTest()
     loadWorld()
+    loadSecond()
     selfBackupStatus().then((s) => (self = s)).catch(() => {})
     try {
       const rs = (await listRoutines()).filter((r) => r.kind === 'backup')
@@ -249,6 +264,37 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
   </div>
 {/if}
 
+{#if second}
+  <div class="panel wide">
+    <h2>Zweites Backup-Ziel</h2>
+    {#if !second.configured}
+      <p>Alle Backups liegen nur an einem Ort. Geht das NAS kaputt, sind sie weg.</p>
+      <details>
+        <summary>Zweites Ziel einrichten (einmalig, auf dem Server)</summary>
+        <ol>
+          <li>Ein eigenes Laufwerk einhängen, z. B. eine USB-Platte unter <code>/mnt/mc-backups2</code>.</li>
+          <li>In der <code>.env</code> im MSM-Ordner eintragen: <code>MSM_BACKUP2_PATH=/mnt/mc-backups2</code></li>
+          <li>Dort ausführen: <code>{second.command}</code></li>
+        </ol>
+      </details>
+    {:else}
+      {#if second.running}
+        <p role="status">⏳ Kopie läuft. Beim ersten Mal kann das Stunden dauern, Minecraft läuft normal weiter.</p>
+      {:else if second.state === 'ok'}
+        <p class="ok-msg">✔ Letzte Kopie: {fmt(second.time)}</p>
+      {:else if second.state === 'failed'}
+        <p class="err-msg">✖ {fmt(second.time)}: {second.message}</p>
+        <p class="dim">{second.lastOk ? `Letzte gelungene Kopie: ${fmt(second.lastOk)}` : 'Bisher gibt es keine gelungene Kopie.'}</p>
+      {:else}
+        <p>Eingerichtet, aber noch nicht gelaufen.</p>
+      {/if}
+      <p class="dim">MSM kopiert das Archiv nach jedem gelungenen Backup von selbst.</p>
+      <div class="row"><button class="btn" onclick={copyNow} disabled={second.running}>Jetzt kopieren</button></div>
+      {#if secondError}<p class="err-msg" role="alert">✖ {secondError}</p>{/if}
+    {/if}
+  </div>
+{/if}
+
 {#if test && settings}
   <div class="panel wide">
     <h2>Restore-Test</h2>
@@ -368,6 +414,9 @@ Das gibt Speicherplatz frei. Danach lässt sich das Zurücksetzen nicht mehr rü
   .tbl th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--panel-border); }
   .tbl td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--panel-border); }
   .badge { background: #1c3829; color: var(--accent); border-radius: 10px; padding: 0.1rem 0.5rem; font-size: 0.72rem; }
+  summary { cursor: pointer; font-size: 0.85rem; }
+  ol { margin: 0.5rem 0 0 1.2rem; font-size: 0.85rem; }
+  code { overflow-wrap: anywhere; }
   .ok-msg { color: var(--accent); }
   .warn-msg { color: var(--warn); }
   .err-msg { color: var(--err); overflow-wrap: anywhere; }

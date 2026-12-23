@@ -12,6 +12,7 @@ import (
 
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/backup"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mods"
+	"github.com/TigerKnight555/Minecraft-Server-Management/internal/notify"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/scheduler"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/storage"
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/watchers"
@@ -44,7 +45,6 @@ const (
 	backupGrace  = 6 * time.Hour
 	crashVisible = 24 * time.Hour
 	lagWindow    = time.Hour
-	lagCount     = 3
 	windowAhead  = 48 * time.Hour
 )
 
@@ -139,13 +139,17 @@ func (s *Server) attentionServer(ctx context.Context, now time.Time, planned boo
 		}
 	}
 
+	limits := watchers.DefaultLimits()
+	if s.settings != nil {
+		limits = s.settings.Limits()
+	}
 	if h := snap.Host; h.DiskTotal > 0 {
-		if pct := float64(h.DiskUsed) / float64(h.DiskTotal) * 100; pct >= watchers.DiskMaxPct {
+		if pct := float64(h.DiskUsed) / float64(h.DiskTotal) * 100; pct >= float64(limits.DiskPct) {
 			add(levelError, "disk", "", fmt.Sprintf("Festplatte zu %.0f %% voll", pct), "Welt-Speicherung und Backups sind in Gefahr. Bitte Platz schaffen.")
 		}
 	}
 	if h := snap.Host; h.MemTotal > 0 {
-		if pct := float64(h.MemUsed) / float64(h.MemTotal) * 100; pct >= watchers.MemMaxPct {
+		if pct := float64(h.MemUsed) / float64(h.MemTotal) * 100; pct >= float64(limits.MemPct) {
 			add(levelWarn, "memory", "perf", fmt.Sprintf("Arbeitsspeicher zu %.0f %% belegt", pct), "Bleibt das so, kann der Server abstürzen.")
 		}
 	}
@@ -164,7 +168,7 @@ func (s *Server) attentionServer(ctx context.Context, now time.Time, planned boo
 			add(levelWarn, "lag", "perf", "Der Server laggt gerade", open.Diagnosis)
 		} else if lags, err := s.perf.Lags(ctx, now.Add(-lagWindow), 100); err != nil {
 			fail("Lag-Protokoll", err)
-		} else if len(lags) >= lagCount {
+		} else if len(lags) >= limits.Lags {
 			add(levelWarn, "lag", "perf", fmt.Sprintf("%d Lags in der letzten Stunde", len(lags)), lags[0].Diagnosis)
 		}
 	}
@@ -218,6 +222,16 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 		}
 		if st.Rescue != nil && now.Sub(st.Rescue.Since) > 7*24*time.Hour {
 			add(levelInfo, "world.rescue", "backups", "Eine alte Welt belegt noch Speicherplatz", "Sie stammt von vor dem Zurücksetzen. Brauchst du sie nicht mehr, lösche sie im Tab „Backups“.")
+		}
+	}
+	if s.second != nil {
+		if st := s.second.Status(); st.Configured {
+			switch {
+			case st.Running:
+				add(levelBusy, "second", "backups", "Backup wird auf das zweite Ziel kopiert", "")
+			case st.State == backup.SelfFailed:
+				add(levelWarn, "second.failed", "backups", "Zweites Backup hat nicht geklappt", st.Message)
+			}
 		}
 	}
 	if s.selfBackup != nil {
@@ -302,6 +316,14 @@ func (s *Server) attentionBackups(ctx context.Context, now time.Time, add addFun
 }
 
 func (s *Server) attentionUpdates(ctx context.Context, now time.Time, add addFunc) {
+	if s.settings != nil && !s.settings.AdminChannel() {
+		for _, g := range s.settings.View().DiscordRoutes {
+			if g.Route == notify.RouteAdmin {
+				add(levelWarn, "discord.admin", "settings", "Discord-Meldungen gehen verloren", "„"+g.Label+"“ soll nur an den Admin gehen, aber es gibt keinen Admin-Webhook mehr.")
+				break
+			}
+		}
+	}
 	if s.modmgr != nil {
 		pending := map[string]int{}
 		updates := 0
