@@ -15,7 +15,13 @@ var (
 	// java.lang.UnsupportedClassVersionError: … class file version 69.0 …
 	// only recognizes class file versions up to 65.0
 	reClassVersion = regexp.MustCompile(`class file version (\d+)\.\d+.*?up to (\d+)\.\d+`)
-	reIncompatible = regexp.MustCompile(`(?i)incompatible mod set|Incompatible mods found`)
+	// Zeile unter „More details:" aus Fabrics Fehlermeldung, z. B.
+	// - Mod 'X' (x) 1.0.0 requires any version of midnightlib, which is missing!
+	// - Mod 'X' (x) 1.0.0 requires version 1.20.1 of 'Minecraft' (minecraft), but only the wrong version is present: 26.2!
+	reModNeeds = regexp.MustCompile(`- Mod '([^'\n]+)' \([^)\n]*\) \S+ requires (.+?) of (?:mod )?(?:'([^'\n]+)' \([^)\n]*\)|([\w.-]+)), (?:which is missing|but only the wrong versions? (?:is|are) present: ([^!\n]+))!`)
+	reEntry    = regexp.MustCompile(`Could not execute entrypoint stage '[^']*' due to errors, provided by '([^']+)'`)
+	reMixin    = regexp.MustCompile(`Mixin apply for mod ([\w.-]+) failed`)
+	reIncompatible = regexp.MustCompile(`(?i)incompatible mod set|Incompatible mods found|mods are incompatible with the game`)
 	reMissingDep   = regexp.MustCompile(`(?i)requires (?:any version of )?([\w.-]+), which is missing`)
 	reOOM          = regexp.MustCompile(`OutOfMemoryError`)
 	reEULA         = regexp.MustCompile(`(?i)You need to agree to the EULA`)
@@ -42,11 +48,20 @@ func Diagnose(logText string) string {
 			javaFromClassFile(need), javaFromClassFile(have))
 	}
 	if reIncompatible.MatchString(logText) {
-		msg := "Fabric hat den Start abgelehnt: mindestens ein Mod passt nicht zur Zielversion."
+		if needs := modNeeds(logText); needs != "" {
+			return "Fabric hat den Start abgelehnt. " + needs + " Lösung: Mods im Mods-Tab prüfen oder per Rollback zurück."
+		}
+		msg := "Fabric hat den Start abgelehnt: mindestens ein Mod passt nicht zur Minecraft-Version."
 		if m := reMissingDep.FindStringSubmatch(logText); m != nil {
 			msg += fmt.Sprintf(" Fehlende Abhängigkeit: %s.", m[1])
 		}
 		return msg + " Lösung: Mods im Mods-Tab prüfen oder per Rollback zurück."
+	}
+	if m := reEntry.FindStringSubmatch(logText); m != nil {
+		return modCrash(m[1])
+	}
+	if m := reMixin.FindStringSubmatch(logText); m != nil {
+		return modCrash(m[1])
 	}
 	if reOOM.MatchString(logText) {
 		return "Der Server ist an zu wenig Arbeitsspeicher gescheitert (OutOfMemoryError) — MEMORY bzw. mem_limit prüfen."
@@ -61,6 +76,32 @@ func Diagnose(logText string) string {
 		return "Der Server-Download ist fehlgeschlagen (Netz oder Mojang nicht erreichbar)."
 	}
 	return ""
+}
+
+// modNeeds nennt höchstens drei Mods, denen etwas fehlt.
+func modNeeds(logText string) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range reModNeeds.FindAllStringSubmatch(logText, -1) {
+		dep := m[3] + m[4]
+		s := fmt.Sprintf("„%s“ braucht %s, das fehlt.", m[1], dep)
+		if m[5] != "" {
+			s = fmt.Sprintf("„%s“ passt nicht zu %s %s.", m[1], dep, m[5])
+		}
+		if seen[s] {
+			continue // dieselbe Meldung aus einem früheren Startversuch
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	if n := len(out); n > 3 {
+		out = append(out[:3], fmt.Sprintf("Dazu %d weitere.", n-3))
+	}
+	return strings.Join(out, " ")
+}
+
+func modCrash(id string) string {
+	return "Der Mod „" + id + "“ ist beim Start abgestürzt. Oft passt er nicht zur Minecraft- oder Fabric-Loader-Version. Lösung: im Mods-Tab aktualisieren, entfernen oder per Rollback zurück."
 }
 
 // LastLines liefert die letzten n nicht-leeren Zeilen — als Anhang für die

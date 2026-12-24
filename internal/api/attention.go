@@ -55,8 +55,8 @@ func (s *Server) handleAttention(w http.ResponseWriter, r *http.Request) {
 func (s *Server) attention(ctx context.Context, now time.Time) []attentionItem {
 	items := []attentionItem{}
 	add := func(level, id, tab, title, detail string) {
-		if r := []rune(detail); len(r) > 240 {
-			detail = string(r[:240]) + "…"
+		if r := []rune(detail); len(r) > 500 {
+			detail = string(r[:500]) + "…"
 		}
 		items = append(items, attentionItem{ID: id, Level: level, Title: title, Detail: detail, Tab: tab})
 	}
@@ -127,14 +127,36 @@ func (s *Server) attentionRunning(ctx context.Context, now time.Time, add addFun
 func (s *Server) attentionServer(ctx context.Context, now time.Time, planned bool, add addFunc, fail failFunc) {
 	snap := s.collector.Snapshot()
 	if !snap.MC.Time.IsZero() && !snap.MC.Online && !planned {
-		running := false
+		running, id := false, ""
 		for _, c := range snap.Containers {
-			running = running || (c.Name == s.mcContainer && c.State == "running")
+			if c.Name == s.mcContainer {
+				running, id = c.State == "running", c.ID
+			}
+		}
+		onPurpose := !running && s.stoppedOnPurpose(ctx)
+		reason, crashes := "", 0
+		if id != "" && !onPurpose {
+			reason, crashes = s.startProblem(ctx, id, now)
+			if reason == "" && crashes < 2 {
+				crashes = 0 // ein einzelner Neustart kann auch /stop gewesen sein
+			}
+		}
+		if reason != "" || crashes > 0 {
+			reason = strings.TrimSpace(reason + " " + s.recentChanges(ctx, now))
 		}
 		switch {
+		case running && crashes > 0:
+			if reason == "" {
+				reason = "Die Ursache steht im Log unten."
+			}
+			add(levelError, "server.crashing", "", "Minecraft ist abgestürzt und startet neu", reason)
+		case reason != "" && running:
+			add(levelError, "server.stuck", "", "Minecraft startet nicht", reason)
+		case reason != "":
+			add(levelError, "server.down", "", "Minecraft ist offline", reason)
 		case running:
 			add(levelWarn, "server.starting", "", "Minecraft antwortet nicht", "Der Container läuft. Entweder startet der Server gerade, oder er hängt. Das Log unten zeigt mehr.")
-		case s.stoppedOnPurpose(ctx):
+		case onPurpose:
 			add(levelInfo, "server.stopped", "", "Minecraft ist ausgeschaltet", "Von Hand gestoppt. Unten bei „Container“ kannst du es wieder starten.")
 		default:
 			add(levelError, "server.down", "", "Minecraft ist offline", "Der Container läuft nicht. Unten bei „Container“ kannst du ihn starten.")

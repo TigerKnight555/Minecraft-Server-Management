@@ -229,3 +229,53 @@ func TestAttentionSelfBackup(t *testing.T) {
 		}
 	}
 }
+
+const missingModLog = `[21:44:12] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+More details:
+	 - Mod 'Test missingdep' (missingdep) 1.0.0 requires any version of midnightlib, which is missing!`
+
+func TestAttentionStartProblem(t *testing.T) {
+	srv, _, cancel := testServer(t)
+	defer cancel()
+	d := mock.NewDocker()
+	coll := collector.New(collector.Config{
+		ContainerInterval: 10 * time.Millisecond, HostInterval: time.Hour, MCInterval: 10 * time.Millisecond, WANInterval: time.Hour,
+	}, d, offlineMC{}, mock.NewHost(), mock.NewWAN(), mock.NewStore(), srv.log)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go coll.Run(ctx)
+	for i := 0; i < 200 && (coll.Snapshot().MC.Time.IsZero() || len(coll.Containers()) == 0); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	st := mock.NewStore()
+	st.Routines = []storage.Routine{{ID: 1, Kind: "backup", Cron: "0 4 * * *", Enabled: true}}
+	st.Runs = []storage.RoutineRun{{RoutineID: 1, Time: time.Now(), OK: true}}
+	srv.collector, srv.docker, srv.admin, srv.mcContainer, srv.perf = coll, d, st, "mc-fabric", nil
+	first := func(at time.Time) attentionItem {
+		t.Helper()
+		items := srv.attention(ctx, at)
+		if len(items) == 0 {
+			t.Fatal("kein Hinweis")
+		}
+		return items[0]
+	}
+
+	d.MCLog = missingModLog
+	if got := first(time.Now()); got.ID != "server.starting" {
+		t.Errorf("Start läuft noch: %+v", got)
+	}
+	if got := first(time.Now().Add(11 * time.Minute)); got.ID != "server.stuck" || !strings.Contains(got.Detail, "„Test missingdep“ braucht midnightlib") {
+		t.Errorf("hängt: %+v", got)
+	}
+	st.Audit(ctx, "loader.changed", "von=0.19.4 auf=0.20.1")
+	d.Crashes = 3
+	if got := first(time.Now()); got.ID != "server.crashing" || !strings.Contains(got.Detail, "midnightlib") ||
+		!strings.Contains(got.Detail, "Zuletzt geändert: Fabric-Loader 0.19.4 → 0.20.1 (heute") {
+		t.Errorf("Absturzschleife: %+v", got)
+	}
+	d.MCLog = "nichts Bekanntes"
+	if got := first(time.Now().Add(48 * time.Hour)); got.ID != "server.crashing" || got.Detail != "Die Ursache steht im Log unten." {
+		t.Errorf("unbekannte Ursache: %+v", got)
+	}
+}

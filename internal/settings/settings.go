@@ -139,6 +139,17 @@ func (s *Store) ModrinthConfig() modpack.Config {
 	}
 }
 
+// Secrets liefert alle eingerichteten Zugangsdaten, um sie in Texten zu verdecken.
+func (s *Store) Secrets() []string {
+	d, m := s.DropboxConfig(), s.ModrinthConfig()
+	out := []string{d.AppKey, d.AppSecret, d.RefreshToken, m.Token,
+		s.value(KeyDropboxSecret), os.Getenv("MSM_DROPBOX_APP_SECRET")}
+	for _, h := range s.DiscordHooks() {
+		out = append(out, h.URL)
+	}
+	return out
+}
+
 // AutoPublish reports whether the client pack is sent automatically after a
 // restart or MC update. Standard an; der Knopf „Veröffentlichen" wirkt immer.
 func (s *Store) AutoPublish() bool { return s.value(KeyAutoPublish) != "off" }

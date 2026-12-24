@@ -694,6 +694,9 @@ func main() {
 		log.Warn("MSM_ADMIN_PASSWORD_HASH not set — dashboard runs WITHOUT login (nur für Entwicklung akzeptabel)")
 	}
 	authmgr := auth.NewManager(passwordHash, log)
+	if authmgr.Enabled() {
+		authmgr.Persist(func() string { return kvGet("auth.sessions") }, func(v string) { kvSet("auth.sessions", v) })
+	}
 
 	frontend, err := web.Dist()
 	if err != nil {
@@ -743,6 +746,7 @@ func main() {
 			Frontend:          frontend,
 			Perf:              perf,
 			PerfHistory:       perfHistory,
+			Secrets:           func() []string { return append(cfg.Secrets(), envSecrets(os.Environ())...) },
 			NetDegraded:       netWatch.Degraded,
 			NASConfigured:     *mockMode || os.Getenv("MSM_NAS_PATH") != "",
 			Log:               log,
@@ -779,6 +783,21 @@ func runHealthcheck(addr string) int {
 		return 1
 	}
 	return 0
+}
+
+// envSecrets liefert die Werte aller Umgebungsvariablen, deren Name nach
+// Zugangsdaten klingt.
+func envSecrets(env []string) (out []string) {
+	for _, e := range env {
+		name, value, _ := strings.Cut(e, "=")
+		for _, word := range []string{"PASSWORD", "TOKEN", "SECRET", "KEY", "WEBHOOK"} {
+			if strings.Contains(name, word) {
+				out = append(out, value)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func pruneLoop(ctx context.Context, s *storage.SQLite, log *slog.Logger) {

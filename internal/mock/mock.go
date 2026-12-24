@@ -29,6 +29,8 @@ type Docker struct {
 	Actions []string
 	JobDir  string        // Job-Verzeichnis von mc-restore; daneben liegt data/world
 	Delay   time.Duration // so lange „dauert" das Holen einer Welt
+	MCLog   string        // Log von mc-fabric
+	Crashes int           // so oft hat Docker mc-fabric neu gestartet
 }
 
 func NewDocker() *Docker {
@@ -59,7 +61,7 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 				running = a != "stop:"+id
 			}
 		}
-		return collector.ContainerDetail{Running: running, StartedAt: d.start, Env: []string{"VIEW_DISTANCE=10"}}, nil
+		return collector.ContainerDetail{Running: running, StartedAt: d.start, RestartCount: d.Crashes, Env: []string{"VIEW_DISTANCE=10", "RCON_PASSWORD=mock-rcon"}}, nil
 	}
 	for i := len(d.Actions) - 1; i >= 0; i-- {
 		if d.Actions[i] == "start:"+id {
@@ -70,6 +72,14 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 		}
 	}
 	return collector.ContainerDetail{Running: false, ExitCode: 0}, nil
+}
+
+// LogsSince liefert für mc-fabric MCLog.
+func (d *Docker) LogsSince(ctx context.Context, id string, _ time.Time, tail int) (string, error) {
+	if strings.HasPrefix(id, "aaaa") {
+		return d.MCLog, nil
+	}
+	return d.TailLogs(ctx, id, tail)
 }
 
 func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {

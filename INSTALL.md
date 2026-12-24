@@ -242,6 +242,9 @@ landet in Discord).
 
 ## Fehlersuche
 
+Läuft MSM, genügt im Dashboard „Einstellungen" → „Diagnose" → „Bericht
+herunterladen". Läuft es nicht, auf dem Server:
+
 ```sh
 bash diagnose.sh
 ```

@@ -1,13 +1,15 @@
 // Package auth implements the single-admin login: Argon2id password
-// verification, in-memory sessions with secure cookies, a login rate limit
+// verification, sessions with secure cookies (als Prüfsumme gespeichert), a login rate limit
 // and CSRF protection via strict origin checks (the SPA sends same-origin
 // requests only; cookies are SameSite=Strict).
 package auth
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -81,7 +83,50 @@ type Manager struct {
 
 	mu       sync.Mutex
 	sessions map[string]session
-	tries    []time.Time // login attempts inside the window (all IPs — LAN-only setup)
+	tries    []time.Time // failed or running attempts inside the window (all IPs — LAN-only setup)
+	save     func(string)
+}
+
+// saved ist der Stand der Anmeldungen in der Datenbank. Er enthält keine
+// Tokens: mit einer Kopie der Datenbank kann sich niemand anmelden.
+type saved struct {
+	Password string               `json:"password"` // Prüfsumme des Passwort-Hashs, für den sie gelten
+	Sessions map[string]time.Time `json:"sessions"` // Prüfsumme des Tokens → Ablauf
+}
+
+func digest(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// Persist lädt die Anmeldungen und speichert künftige Änderungen, damit sie
+// ein MSM-Update überstehen. Nach einem Passwortwechsel gelten sie nicht mehr.
+func (m *Manager) Persist(get func() string, set func(string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.save = set
+	var st saved
+	if json.Unmarshal([]byte(get()), &st) != nil || st.Password != digest(m.passwordHash) {
+		return
+	}
+	for key, expires := range st.Sessions {
+		if expires.After(time.Now()) {
+			m.sessions[key] = session{expires: expires}
+		}
+	}
+}
+
+// store: Aufrufer hält m.mu.
+func (m *Manager) store() {
+	if m.save == nil {
+		return
+	}
+	st := saved{Password: digest(m.passwordHash), Sessions: map[string]time.Time{}}
+	for key, s := range m.sessions {
+		st.Sessions[key] = s.expires
+	}
+	b, _ := json.Marshal(st)
+	m.save(string(b))
 }
 
 func NewManager(passwordHash string, log *slog.Logger) *Manager {
@@ -121,13 +166,15 @@ func (m *Manager) createSession() (string, error) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	m.mu.Lock()
-	m.sessions[token] = session{expires: time.Now().Add(sessionLifetime)}
+	m.sessions[digest(token)] = session{expires: time.Now().Add(sessionLifetime)}
+	m.tries = nil // richtiges Passwort: frühere Versuche zählen nicht mehr
 	// opportunistic cleanup
 	for t, s := range m.sessions {
 		if s.expires.Before(time.Now()) {
 			delete(m.sessions, t)
 		}
 	}
+	m.store()
 	m.mu.Unlock()
 	return token, nil
 }
@@ -135,9 +182,10 @@ func (m *Manager) createSession() (string, error) {
 func (m *Manager) validSession(token string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s, ok := m.sessions[token]
+	key := digest(token)
+	s, ok := m.sessions[key]
 	if !ok || s.expires.Before(time.Now()) {
-		delete(m.sessions, token)
+		delete(m.sessions, key)
 		return false
 	}
 	return true
@@ -145,8 +193,13 @@ func (m *Manager) validSession(token string) bool {
 
 func (m *Manager) dropSession(token string) {
 	m.mu.Lock()
-	delete(m.sessions, token)
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+	key := digest(token)
+	if _, ok := m.sessions[key]; !ok {
+		return // Abmelden geht ohne Anmeldung: nicht bei jedem Aufruf schreiben
+	}
+	delete(m.sessions, key)
+	m.store()
 }
 
 // HandleLogin is POST /api/login with {"password":"..."}.
