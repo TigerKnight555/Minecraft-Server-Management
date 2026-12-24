@@ -120,7 +120,16 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (collector.Con
 // TailLogs returns the last lines of a container log as one string
 // (no follow) — used for backup result summaries.
 func (c *Client) TailLogs(ctx context.Context, id string, tail int) (string, error) {
+	return c.LogsSince(ctx, id, time.Time{}, tail)
+}
+
+// LogsSince wie TailLogs, aber nur Zeilen ab since: Docker behält das Log über
+// Neustarts, ältere Läufe gehören oft nicht zur Frage. Null = alles.
+func (c *Client) LogsSince(ctx context.Context, id string, since time.Time, tail int) (string, error) {
 	q := url.Values{}
+	if !since.IsZero() {
+		q.Set("since", strconv.FormatInt(since.Unix(), 10))
+	}
 	q.Set("stdout", "true")
 	q.Set("stderr", "true")
 	q.Set("tail", strconv.Itoa(tail))

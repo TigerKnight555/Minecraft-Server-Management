@@ -134,3 +134,58 @@ func TestOpenPathsWithoutSession(t *testing.T) {
 		}
 	}
 }
+
+func TestSuccessfulLoginsDoNotLockOut(t *testing.T) {
+	hash, _ := HashPassword("geheim123")
+	m := NewManager(hash, testLogger())
+	for i := 0; i < maxLoginTries+2; i++ {
+		if rec := login(t, m, "geheim123"); rec.Code != http.StatusOK {
+			t.Fatalf("Anmeldung %d: %d", i+1, rec.Code)
+		}
+	}
+	// falsche Versuche zählen danach wieder von vorn und sperren weiterhin
+	for i := 0; i < maxLoginTries; i++ {
+		login(t, m, "falsch")
+	}
+	if rec := login(t, m, "geheim123"); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("status = %d, want 429", rec.Code)
+	}
+}
+
+func TestSessionsSurviveRestart(t *testing.T) {
+	hash, _ := HashPassword("geheim123")
+	db := ""
+	start := func(hash string) *Manager {
+		m := NewManager(hash, testLogger())
+		m.Persist(func() string { return db }, func(v string) { db = v })
+		return m
+	}
+	m := start(hash)
+	cookie := login(t, m, "geheim123").Result().Cookies()[0]
+	if strings.Contains(db, cookie.Value) || strings.Contains(db, hash) {
+		t.Fatal("Token oder Passwort-Hash steht in der Datenbank")
+	}
+	if !start(hash).validSession(cookie.Value) {
+		t.Error("Anmeldung nach Neustart weg")
+	}
+	for key := range m.sessions {
+		if start(hash).validSession(key) {
+			t.Error("der gespeicherte Wert gilt selbst als Anmeldung")
+		}
+	}
+	other, _ := HashPassword("neu")
+	if start(other).validSession(cookie.Value) {
+		t.Error("gilt trotz neuem Passwort")
+	}
+	m = start(hash)
+	req := httptest.NewRequest("POST", "/api/logout", nil)
+	req.AddCookie(cookie)
+	m.HandleLogout(httptest.NewRecorder(), req)
+	if start(hash).validSession(cookie.Value) {
+		t.Error("gilt trotz Abmeldung")
+	}
+	db = `{"password":"` + digest(hash) + `","sessions":{"` + digest("alt") + `":"2020-01-01T00:00:00Z"}}`
+	if start(hash).validSession("alt") {
+		t.Error("abgelaufene Anmeldung gilt")
+	}
+}

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build && node -e \"require('fs').writeFileSync('dist/.gitkeep','')\"",
     "preview": "vite preview",
-    "test": "node --test src/lib/chartdata.test.js src/lib/perf.test.js src/lib/schedule.test.js src/lib/audit.test.js"
+    "test": "node --test src/lib/chartdata.test.js src/lib/perf.test.js src/lib/schedule.test.js src/lib/audit.test.js src/lib/notes.test.js"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",

@@ -7,7 +7,9 @@ COPY web/ ./
 RUN npm run build
 
 # --- Backend build ---
-FROM golang:1.26-alpine AS backend
+# feste Version (wie in go.mod): eine alte, schon geladene 1.26 bringt bekannte
+# Sicherheitslücken mit
+FROM golang:1.26.12-alpine AS backend
 # git für den Versionsstempel (git describe braucht .git im Build-Kontext)
 RUN apk add --no-cache git
 WORKDIR /src

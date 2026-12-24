@@ -29,6 +29,9 @@ type Docker struct {
 	Actions []string
 	JobDir  string        // Job-Verzeichnis von mc-restore; daneben liegt data/world
 	Delay   time.Duration // so lange „dauert" das Holen einer Welt
+	MCLog   string        // Log von mc-fabric
+	Crashes int           // so oft hat Docker mc-fabric neu gestartet
+	Waiting bool          // Docker wartet vor dem nächsten Startversuch
 }
 
 func NewDocker() *Docker {
@@ -36,8 +39,12 @@ func NewDocker() *Docker {
 }
 
 func (d *Docker) ListContainers(context.Context) ([]collector.Container, error) {
+	state := "running"
+	if d.Waiting {
+		state = "restarting"
+	}
 	return []collector.Container{
-		{ID: "aaaa000000000000", Name: "mc-fabric", Image: "itzg/minecraft-server", State: "running", Status: "Up 3 days"},
+		{ID: "aaaa000000000000", Name: "mc-fabric", Image: "itzg/minecraft-server", State: state, Status: "Up 3 days"},
 		{ID: "bbbb000000000000", Name: "webseite", Image: "nginx:alpine", State: "running", Status: "Up 3 days (healthy)"},
 		{ID: "cccc000000000000", Name: "msm", Image: "msm:dev", State: "running", Status: "Up 10 minutes"},
 		{ID: "eeee000000000000", Name: "mc-backup2", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},
@@ -59,7 +66,7 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 				running = a != "stop:"+id
 			}
 		}
-		return collector.ContainerDetail{Running: running, StartedAt: d.start, Env: []string{"VIEW_DISTANCE=10"}}, nil
+		return collector.ContainerDetail{Running: running, StartedAt: d.start, RestartCount: d.Crashes, Env: []string{"VIEW_DISTANCE=10", "RCON_PASSWORD=mock-rcon"}}, nil
 	}
 	for i := len(d.Actions) - 1; i >= 0; i-- {
 		if d.Actions[i] == "start:"+id {
@@ -70,6 +77,14 @@ func (d *Docker) InspectContainer(_ context.Context, id string) (collector.Conta
 		}
 	}
 	return collector.ContainerDetail{Running: false, ExitCode: 0}, nil
+}
+
+// LogsSince liefert für mc-fabric MCLog.
+func (d *Docker) LogsSince(ctx context.Context, id string, _ time.Time, tail int) (string, error) {
+	if strings.HasPrefix(id, "aaaa") {
+		return d.MCLog, nil
+	}
+	return d.TailLogs(ctx, id, tail)
 }
 
 func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {

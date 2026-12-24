@@ -184,3 +184,41 @@ func TestReportOnceAndOnlyToAdmin(t *testing.T) {
 		t.Errorf("event = %+v", ev)
 	}
 }
+
+func TestCheckCollectsReleaseNotes(t *testing.T) {
+	broken := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/tags") {
+			w.Write([]byte(`[{"name":"v1.3.0"},{"name":"v1.10.0"},{"name":"v1.2.0"}]`))
+			return
+		}
+		if broken {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Write([]byte(`[{"tag_name":"v1.3.0","name":"drei","body":"b3"},{"tag_name":"v2.0.0","draft":true},{"tag_name":"v1.10.0","name":"zehn","body":"b10"},{"tag_name":"v1.2.0"},{"tag_name":"v1.1.0"},{"tag_name":"test"}]`))
+	}))
+	defer srv.Close()
+	tags := func(current string) string {
+		c := New("o/r", "", current, &fakeSignal{})
+		c.SetAPIBase(srv.URL)
+		st, err := c.Check(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, n := range st.Notes {
+			out = append(out, n.Tag)
+		}
+		return strings.Join(out, " ")
+	}
+	for current, want := range map[string]string{"v1.2.0": "v1.10.0 v1.3.0", "v1.10.0": "", "abc1234": "v1.10.0"} {
+		if got := tags(current); got != want {
+			t.Errorf("%s: %q, want %q", current, got, want)
+		}
+	}
+	broken = true // ohne Texte bleibt das Update möglich
+	if got := tags("v1.2.0"); got != "" {
+		t.Errorf("got %q", got)
+	}
+}
