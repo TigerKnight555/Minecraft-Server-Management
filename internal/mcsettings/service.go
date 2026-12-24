@@ -79,6 +79,7 @@ type Status struct {
 	Rules      []RuleValue `json:"rules"`
 	Props      []PropValue `json:"props"`
 	PropsError string      `json:"propsError,omitempty"`
+	Icon       Icon        `json:"icon"`
 	CanEdit    bool        `json:"canEdit"` // mc-restore ist da
 	Players    int         `json:"players"`
 	Active     bool        `json:"active"`
@@ -129,6 +130,7 @@ func (s *Service) Progress() Status {
 func (s *Service) Status(ctx context.Context) Status {
 	st := s.Progress()
 	st.CanEdit = s.World.Restore.Available()
+	st.Icon = s.icon(ctx)
 	st.Rules, st.Props = []RuleValue{}, []PropValue{}
 	if st.Online && !st.Active {
 		if d, err := s.difficulty(ctx); err != nil {
