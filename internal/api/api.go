@@ -254,6 +254,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /api/server-settings", s.handleServerSettings)
 		mux.HandleFunc("PUT /api/server-settings/live", s.handleServerLive)
 		mux.HandleFunc("POST /api/server-settings/props", s.handleServerProps)
+		mux.HandleFunc("GET /api/server-settings/icon", s.handleServerIcon)
+		mux.HandleFunc("PUT /api/server-settings/icon", s.handleServerIconSet)
+		mux.HandleFunc("DELETE /api/server-settings/icon", s.handleServerIconSet)
 	}
 	if s.world != nil {
 		mux.HandleFunc("GET /api/backup/world", s.handleWorldStatus)

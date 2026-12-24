@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mcsettings"
@@ -84,4 +85,39 @@ func (s *Server) handleServerProps(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), "server.props", changes)
 	writeJSON(w, http.StatusAccepted, s.serverSettings.Progress())
+}
+
+func (s *Server) handleServerIcon(w http.ResponseWriter, r *http.Request) {
+	b, err := s.serverSettings.IconPNG()
+	if err != nil {
+		httpError(w, http.StatusNotFound, "kein Server-Bild")
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(b)
+}
+
+// handleServerIconSet speichert das Bild aus dem Body (PUT) oder entfernt es
+// (DELETE).
+func (s *Server) handleServerIconSet(w http.ResponseWriter, r *http.Request) {
+	var data []byte
+	done := "Bild entfernt"
+	if r.Method == http.MethodPut {
+		var err error
+		data, err = io.ReadAll(http.MaxBytesReader(w, r.Body, mcsettings.MaxIconBytes))
+		if err != nil || len(data) == 0 {
+			httpError(w, http.StatusBadRequest, "das Bild fehlt oder ist zu groß")
+			return
+		}
+		done = "Neues Bild"
+	}
+	// ein Browser-Abbruch soll das Schreiben nicht mittendrin kappen
+	if err := s.serverSettings.SetIcon(context.WithoutCancel(r.Context()), data); err != nil {
+		httpError(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.audit(r.Context(), "server.icon", done)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

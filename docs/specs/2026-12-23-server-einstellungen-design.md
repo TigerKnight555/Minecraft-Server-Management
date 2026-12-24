@@ -36,3 +36,13 @@ Meldungen: Fehler `admin.server.settings.failed` (nur Admin), Erfolg als normale
 - `GET /api/server-settings` (`?progress=1`: nur Ablauf, ohne RCON)
 - `PUT /api/server-settings/live` `{id, value}`
 - `POST /api/server-settings/props` `{values}`
+
+## Server-Bild (2026-12-24)
+
+Eigener Bereich im Tab „Server": Bild für die Serverliste (`server-icon.png`) wählen, Vorschau sehen, speichern oder entfernen.
+
+- Minecraft nimmt nur PNG mit 64 × 64 Pixeln. Der Browser schneidet und verkleinert jedes Bild selbst, wahlweise mittig zugeschnitten oder ganz mit durchsichtigem Rand.
+- MSM prüft das Bild und schreibt es neu, ohne Metadaten. Gespeichert wird über `mc-restore`, Besitzer und Rechte wie bei `server.properties`.
+- Kein erzwungener Neustart: Minecraft liest das Bild nur beim Start, der nächste Neustart übernimmt es. Das Dashboard sagt das dazu.
+- Gesperrt, wenn `ICON` in der Docker-Konfiguration steht, denn dann verwaltet das Image das Bild.
+- Geprüft mit echtem 26.2-Server: Die Serverabfrage liefert genau das gespeicherte Bild.

@@ -30,6 +30,7 @@ func TestServerSettingsRoutes(t *testing.T) {
 		{"PUT", "/api/server-settings/live", `{"id":"pvp","value":"false"}`, 200},
 		{"PUT", "/api/server-settings/live", `{"id":"stop","value":"x"}`, 400},
 		{"POST", "/api/server-settings/props", `{"values":{"max-players":"7"}}`, 409}, // Wartungsfenster
+		{"PUT", "/api/server-settings/icon", "", 400},
 	} {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))

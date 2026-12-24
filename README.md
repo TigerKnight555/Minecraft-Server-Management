@@ -71,6 +71,8 @@ Homeserver getestet.
   niemand spielt.
 - **Spieler:** Whitelist, Operatoren, Kicken und Sperren im Dashboard. Vor dem
   Einschalten der Whitelist zeigt MSM, wen sie aussperren würde.
+- **Server-Bild:** Bild für die Serverliste auswählen; MSM schneidet es auf
+  64 × 64 Pixel zu, es gilt ab dem nächsten Neustart
 - **Server-Einstellungen:** Schwierigkeit und Spielregeln sofort ändern;
   Spielerzahl, Servertext, Sichtweite und weitere Werte mit angekündigtem
   Neustart. Startet Minecraft damit nicht, gelten wieder die alten Werte.

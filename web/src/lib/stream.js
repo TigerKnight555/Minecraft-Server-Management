@@ -309,6 +309,8 @@ export const testDiscord = (target) => apiFetch('/api/settings/discord/test' + (
 export const serverSettings = () => apiFetch('/api/server-settings')
 export const serverSettingsProgress = () => apiFetch('/api/server-settings?progress=1')
 export const setServerLive = (id, value) => apiFetch('/api/server-settings/live', { method: 'PUT', body: JSON.stringify({ id, value }) })
+export const setServerIcon = (blob) => apiFetch('/api/server-settings/icon', { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: blob })
+export const removeServerIcon = () => apiFetch('/api/server-settings/icon', { method: 'DELETE' })
 export const saveServerProps = (values) => apiFetch('/api/server-settings/props', { method: 'POST', body: JSON.stringify({ values }) })
 
 // --- Spieler ---
