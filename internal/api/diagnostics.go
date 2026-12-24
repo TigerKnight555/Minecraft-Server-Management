@@ -22,13 +22,15 @@ import (
 // zeigen nur ihren Namen, auch wenn später neue dazukommen.
 var plainEnv = regexp.MustCompile(`^(TZ|TYPE|VERSION|JAVA_VERSION|(INIT_|MAX_)?MEMORY|JVM_(XX_)?OPTS|USE_\w+_FLAGS|FABRIC_LOADER_VERSION|ENABLE_(QUERY|RCON)|(QUERY|RCON|SERVER)_PORT|VIEW_DISTANCE|SIMULATION_DISTANCE|MAX_PLAYERS|DIFFICULTY|UID|GID)$`)
 
+var secretEnv = regexp.MustCompile(`PASSWORD|TOKEN|SECRET|KEY`)
+
 var (
 	reAnsi     = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 	reWebhook  = regexp.MustCompile(`(/api/webhooks/)[^\s"']+`)
 	reUserinfo = regexp.MustCompile(`://[^/@\s"']+@`)
 	reIPv4     = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
-	reIPv6     = regexp.MustCompile(`(?i)\[?\b(?:[0-9a-f]{1,4}:){3,7}(?::?[0-9a-f]{1,4}){1,5}\b\]?`)
-	reAuth     = regexp.MustCompile(`(?i)\b(bearer|password|passwort|token|secret)(["']?\s*[:= ]\s*["']?)[^\s"',;]{6,}`)
+	reIPv6     = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|\b(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}\b|\b(?:[0-9a-f]{1,4}:){2,7}:`)
+	reAuth     = regexp.MustCompile(`(?i)((?:bearer|basic)\s+|(?:password|passwort|token|secret|rlkey|api_?key)["']?\s*[:=]\s*["']?)([^\s"',;&()]{6,})`)
 )
 
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +44,8 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	if s.secrets != nil {
 		secrets = s.secrets()
 	}
-	fmt.Fprint(w, redact(s.diagnostics(ctx, now), secrets))
+	text, more := s.diagnostics(ctx, now)
+	fmt.Fprint(w, redact(text, append(secrets, more...)))
 }
 
 // redact verdeckt bekannte Zugangsdaten und alles, was danach aussieht.
@@ -59,12 +62,14 @@ func redact(text string, secrets []string) string {
 	}
 	text = reWebhook.ReplaceAllString(text, "${1}(verdeckt)")
 	text = reUserinfo.ReplaceAllString(text, "://(verdeckt)@")
-	text = reAuth.ReplaceAllString(text, "${1}${2}(verdeckt)")
+	text = reAuth.ReplaceAllString(text, "${1}(verdeckt)")
 	text = reIPv6.ReplaceAllString(text, "(IP verdeckt)")
 	return reIPv4.ReplaceAllString(text, "(IP verdeckt)")
 }
 
-func (s *Server) diagnostics(ctx context.Context, now time.Time) string {
+// diagnostics liefert den Bericht und die Zugangsdaten von mc-fabric, die
+// darin (etwa im Log) noch vorkommen können.
+func (s *Server) diagnostics(ctx context.Context, now time.Time) (report string, secrets []string) {
 	var b strings.Builder
 	section := func(title string) { fmt.Fprintf(&b, "\n===== %s =====\n", title) }
 	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
@@ -127,6 +132,9 @@ func (s *Server) diagnostics(ctx context.Context, now time.Time) string {
 		for _, e := range det.Env {
 			name, value, _ := strings.Cut(e, "=")
 			if !plainEnv.MatchString(name) {
+				if secretEnv.MatchString(name) {
+					secrets = append(secrets, value)
+				}
 				value = "(gesetzt)"
 			}
 			line("  %s=%s", name, value)
@@ -230,7 +238,7 @@ func (s *Server) diagnostics(ctx context.Context, now time.Time) string {
 			line("%s", strings.Join(lines[:min(len(lines), 150)], "\n"))
 		}
 	}
-	return b.String()
+	return b.String(), secrets
 }
 
 func orDash(s string) string {

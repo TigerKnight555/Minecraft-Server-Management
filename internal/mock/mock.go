@@ -31,6 +31,7 @@ type Docker struct {
 	Delay   time.Duration // so lange „dauert" das Holen einer Welt
 	MCLog   string        // Log von mc-fabric
 	Crashes int           // so oft hat Docker mc-fabric neu gestartet
+	Waiting bool          // Docker wartet vor dem nächsten Startversuch
 }
 
 func NewDocker() *Docker {
@@ -38,8 +39,12 @@ func NewDocker() *Docker {
 }
 
 func (d *Docker) ListContainers(context.Context) ([]collector.Container, error) {
+	state := "running"
+	if d.Waiting {
+		state = "restarting"
+	}
 	return []collector.Container{
-		{ID: "aaaa000000000000", Name: "mc-fabric", Image: "itzg/minecraft-server", State: "running", Status: "Up 3 days"},
+		{ID: "aaaa000000000000", Name: "mc-fabric", Image: "itzg/minecraft-server", State: state, Status: "Up 3 days"},
 		{ID: "bbbb000000000000", Name: "webseite", Image: "nginx:alpine", State: "running", Status: "Up 3 days (healthy)"},
 		{ID: "cccc000000000000", Name: "msm", Image: "msm:dev", State: "running", Status: "Up 10 minutes"},
 		{ID: "eeee000000000000", Name: "mc-backup2", Image: "restic/restic", State: "exited", Status: "Exited (0) 8 hours ago"},

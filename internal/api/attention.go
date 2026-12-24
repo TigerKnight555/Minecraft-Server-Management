@@ -55,8 +55,8 @@ func (s *Server) handleAttention(w http.ResponseWriter, r *http.Request) {
 func (s *Server) attention(ctx context.Context, now time.Time) []attentionItem {
 	items := []attentionItem{}
 	add := func(level, id, tab, title, detail string) {
-		if r := []rune(detail); len(r) > 500 {
-			detail = string(r[:500]) + "…"
+		if r := []rune(detail); len(r) > 700 {
+			detail = string(r[:700]) + "…"
 		}
 		items = append(items, attentionItem{ID: id, Level: level, Title: title, Detail: detail, Tab: tab})
 	}
@@ -130,22 +130,20 @@ func (s *Server) attentionServer(ctx context.Context, now time.Time, planned boo
 		running, id := false, ""
 		for _, c := range snap.Containers {
 			if c.Name == s.mcContainer {
-				running, id = c.State == "running", c.ID
+				// „restarting": Docker wartet kurz vor dem nächsten Startversuch
+				running, id = c.State == "running" || c.State == "restarting", c.ID
 			}
 		}
 		onPurpose := !running && s.stoppedOnPurpose(ctx)
-		reason, crashes := "", 0
+		reason, crashing := "", false
 		if id != "" && !onPurpose {
-			reason, crashes = s.startProblem(ctx, id, now)
-			if reason == "" && crashes < 2 {
-				crashes = 0 // ein einzelner Neustart kann auch /stop gewesen sein
-			}
+			reason, crashing = s.startProblem(ctx, id, now)
 		}
-		if reason != "" || crashes > 0 {
+		if reason != "" || crashing {
 			reason = strings.TrimSpace(reason + " " + s.recentChanges(ctx, now))
 		}
 		switch {
-		case running && crashes > 0:
+		case running && crashing:
 			if reason == "" {
 				reason = "Die Ursache steht im Log unten."
 			}

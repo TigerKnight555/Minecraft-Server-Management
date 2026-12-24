@@ -17,7 +17,9 @@ Stand: 2026-12-24 · Branch `feature/maintenance` · Vault: „MSM – Wartung u
 - Danach, bei gestopptem Container oder nach automatischen Neustarts durch Docker: Log des letzten Laufs auswerten.
 - Neu erkannt: fehlender Mod, falsche Version (mit Name des Mods), Absturz eines Mods beim Start. Muster aus echten Fehlstarts mit 26.2 und Loader 0.20.1.
 - Dazu die Änderungen der letzten 24 Stunden: Server-Mods (Dateizeit), Fabric-Loader, Server-Einstellungen, MC-Update, Mod-Rollback.
-- Ein einzelner Neustart ohne erkannte Ursache zählt nicht als Absturz, das kann `/stop` gewesen sein.
+- „Startet nicht" steht nur da, wenn der Start selbst hängt. Stand im Log schon „Done", hängt der Server aus einem anderen Grund.
+- Absturzschleife heißt: Ursache erkannt oder mindestens zwei Starts kurz nacheinander. Dockers Neustart-Zähler allein reicht nicht, er zählt auch jedes `/stop`. Was im Log vor einem gewollten Stopp steht, zählt nicht.
+- Zwischen zwei Startversuchen meldet Docker „restarting". Das gilt als laufend, sonst springt die Meldung hin und her.
 
 ## Diagnose-Bericht
 
@@ -34,3 +36,7 @@ Release-Texte zwischen laufender und neuester Version von GitHub, vor dem Update
 ## Nicht gebaut
 
 Welt vorab erzeugen (Chunky): Entscheidung des Nutzers. Neue Biome kommen nur in noch nicht erzeugte Gebiete; je mehr vorab erzeugt ist, desto weiter müssten die Spieler nach einem MC-Update laufen.
+
+## Beim Prüfen gefunden (älterer Fehler)
+
+Ohne `MSM_RCON_PASSWORD` stürzte MSM beim Start ab (seit v1.14.0) und blieb dabei hängen, statt sich zu beenden. Jetzt startet es, RCON-Befehle melden den fehlenden Eintrag. Mit der mitgelieferten `docker-compose.yml` trat das nicht auf, sie verlangt das Passwort.

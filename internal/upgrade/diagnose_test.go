@@ -132,11 +132,21 @@ func TestDiagnoseNamesTheMod(t *testing.T) {
 	missing := "\t - Mod 'Test missingdep' (missingdep) 1.0.0 requires any version of midnightlib, which is missing!\n"
 	for log, want := range map[string]string{
 		head + missing + missing: "„Test missingdep“ braucht midnightlib, das fehlt. Lösung",
-		head + "\t - Mod 'Test wrongver' (wrongver) 1.0.0 requires version 1.20.1 of 'Minecraft' (minecraft), but only the wrong version is present: 26.2!\n":                                              "„Test wrongver“ passt nicht zu Minecraft 26.2.",
+		head + "\t - Mod 'Test wrongver' (wrongver) 1.0.0 requires version 1.20.1 of 'Minecraft' (minecraft), but only the wrong version is present: 26.2!\n":                                                  "„Test wrongver“ passt nicht zu Minecraft 26.2.",
 		"[21:44:46] [main/ERROR]: Failed to start the minecraft server\njava.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'badentry' at 'de.test.GibtEsNicht'!": "Der Mod „badentry“ ist beim Start abgestürzt",
 	} {
 		if got := Diagnose(log); !strings.Contains(got, want) {
 			t.Errorf("Diagnose = %q, want %q", got, want)
 		}
+	}
+}
+
+func TestDiagnoseIgnoresHarmlessMixinWarnings(t *testing.T) {
+	line := "Mixin apply for mod sodium failed sodium.mixins.json:X"
+	if got := Diagnose("[21:44:46] [main/WARN]: " + line); got != "" {
+		t.Errorf("Warnung: %q", got)
+	}
+	if got := Diagnose("[21:44:46] [main/ERROR]: " + line); !strings.Contains(got, "„sodium“") {
+		t.Errorf("Fehler: %q", got)
 	}
 }

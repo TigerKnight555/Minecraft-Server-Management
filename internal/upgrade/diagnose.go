@@ -20,7 +20,8 @@ var (
 	// - Mod 'X' (x) 1.0.0 requires version 1.20.1 of 'Minecraft' (minecraft), but only the wrong version is present: 26.2!
 	reModNeeds = regexp.MustCompile(`- Mod '([^'\n]+)' \([^)\n]*\) \S+ requires (.+?) of (?:mod )?(?:'([^'\n]+)' \([^)\n]*\)|([\w.-]+)), (?:which is missing|but only the wrong versions? (?:is|are) present: ([^!\n]+))!`)
 	reEntry    = regexp.MustCompile(`Could not execute entrypoint stage '[^']*' due to errors, provided by '([^']+)'`)
-	reMixin    = regexp.MustCompile(`Mixin apply for mod ([\w.-]+) failed`)
+	// nur Fehler: als Warnung steht dieselbe Zeile auch in Logs gesunder Server
+	reMixin        = regexp.MustCompile(`/(?:ERROR|FATAL)\].*Mixin apply for mod ([\w.-]+) failed`)
 	reIncompatible = regexp.MustCompile(`(?i)incompatible mod set|Incompatible mods found|mods are incompatible with the game`)
 	reMissingDep   = regexp.MustCompile(`(?i)requires (?:any version of )?([\w.-]+), which is missing`)
 	reOOM          = regexp.MustCompile(`OutOfMemoryError`)
@@ -57,14 +58,14 @@ func Diagnose(logText string) string {
 		}
 		return msg + " Lösung: Mods im Mods-Tab prüfen oder per Rollback zurück."
 	}
+	if reOOM.MatchString(logText) {
+		return "Der Server ist an zu wenig Arbeitsspeicher gescheitert (OutOfMemoryError) — MEMORY bzw. mem_limit prüfen."
+	}
 	if m := reEntry.FindStringSubmatch(logText); m != nil {
 		return modCrash(m[1])
 	}
 	if m := reMixin.FindStringSubmatch(logText); m != nil {
 		return modCrash(m[1])
-	}
-	if reOOM.MatchString(logText) {
-		return "Der Server ist an zu wenig Arbeitsspeicher gescheitert (OutOfMemoryError) — MEMORY bzw. mem_limit prüfen."
 	}
 	if reEULA.MatchString(logText) {
 		return "Die EULA wurde nicht akzeptiert (EULA=TRUE fehlt in der Container-Umgebung)."

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,33 +21,56 @@ type logReader interface {
 	LogsSince(ctx context.Context, id string, since time.Time, tail int) (string, error)
 }
 
+var (
+	reRunStart = regexp.MustCompile(`(?m)^.*\[init\] Running as uid`) // erste Zeile jedes Laufs (itzg-Image)
+	reReady    = regexp.MustCompile(`: Done \(\d`)                    // Server nimmt Spieler an
+	// /stop, RCON oder docker stop
+	reStopped = regexp.MustCompile(`Stopping the server|Stopping with rcon-cli`)
+)
+
 // startProblem sucht den Grund, warum Minecraft nicht antwortet. "" = keiner
-// bekannt oder der Start läuft noch. crashes = automatische Neustarts durch
-// Docker seit dem letzten gewollten Start.
-func (s *Server) startProblem(ctx context.Context, id string, now time.Time) (reason string, crashes int) {
+// bekannt oder der Start läuft noch. crashing = Docker startet den Server nach
+// Abstürzen immer wieder neu.
+func (s *Server) startProblem(ctx context.Context, id string, now time.Time) (reason string, crashing bool) {
 	d, ok := s.docker.(logReader)
 	if !ok {
-		return "", 0
+		return "", false
 	}
 	det, err := d.InspectContainer(ctx, id)
 	if err != nil {
 		s.log.Warn("start problem: inspect failed", "err", err)
-		return "", 0
+		return "", false
 	}
-	if det.Running && det.RestartCount == 0 && now.Sub(det.StartedAt) < startPatience {
-		return "", 0
+	// zwischen zwei Startversuchen meldet Docker weiter „running"
+	ended := !det.Running || det.FinishedAt.After(det.StartedAt)
+	fresh := now.Sub(det.StartedAt) < startPatience
+	// RestartCount zählt auch jedes /stop seit Wochen, er allein beweist nichts
+	restarted := det.RestartCount > 0 && (ended || fresh)
+	if !ended && fresh && !restarted {
+		return "", false
 	}
 	since := det.StartedAt
-	if det.RestartCount > 0 {
+	if restarted {
 		// der Fehler steht im Lauf davor; der jetzige ist oft erst Sekunden alt
 		since = det.FinishedAt.Add(-startPatience)
 	}
-	logs, err := d.LogsSince(ctx, id, since, 400)
+	logs, err := d.LogsSince(ctx, id, since, 3000)
 	if err != nil {
 		s.log.Warn("start problem: logs failed", "err", err)
-		return "", det.RestartCount
+		return "", false
 	}
-	return upgrade.Diagnose(logs), det.RestartCount
+	if m := reStopped.FindAllStringIndex(logs, -1); m != nil {
+		logs = logs[m[len(m)-1][1]:] // was vor einem gewollten Stopp war, zählt nicht
+	}
+	starts := len(reRunStart.FindAllString(logs, -1))
+	if restarted {
+		reason = upgrade.Diagnose(logs)
+		return reason, reason != "" || starts >= 2
+	}
+	if !ended && (starts == 0 || reReady.MatchString(logs)) {
+		return "", false // der Start hat geklappt, der Server hängt aus anderem Grund
+	}
+	return upgrade.Diagnose(logs), false
 }
 
 // recentChanges nennt, was sich in den letzten 24 Stunden am Server geändert
@@ -73,7 +97,7 @@ func (s *Server) recentChanges(ctx context.Context, now time.Time) string {
 		}
 		seen := map[string]bool{}
 		for _, e := range log {
-			if now.Sub(e.Time) > visible || seen[e.Action] {
+			if now.Sub(e.Time) > visible {
 				continue
 			}
 			text := ""
@@ -89,7 +113,10 @@ func (s *Server) recentChanges(ctx context.Context, now time.Time) string {
 			default:
 				continue
 			}
-			seen[e.Action] = true
+			if seen[text] || len(out) == 5 {
+				continue
+			}
+			seen[text] = true
 			out = append(out, text+" ("+when(e.Time, now)+")")
 		}
 	}

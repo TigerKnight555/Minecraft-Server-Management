@@ -230,15 +230,19 @@ func TestAttentionSelfBackup(t *testing.T) {
 	}
 }
 
-const missingModLog = `[21:44:12] [main/ERROR]: Incompatible mods found!
+const runLog = "[init] Running as uid=1000 gid=1000 with /data as 'drwx'\n"
+
+const missingModLog = runLog + `[21:44:12] [main/ERROR]: Incompatible mods found!
 net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
 More details:
-	 - Mod 'Test missingdep' (missingdep) 1.0.0 requires any version of midnightlib, which is missing!`
+	 - Mod 'Test missingdep' (missingdep) 1.0.0 requires any version of midnightlib, which is missing!
+`
 
 func TestAttentionStartProblem(t *testing.T) {
 	srv, _, cancel := testServer(t)
 	defer cancel()
 	d := mock.NewDocker()
+	d.Waiting = true
 	coll := collector.New(collector.Config{
 		ContainerInterval: 10 * time.Millisecond, HostInterval: time.Hour, MCInterval: 10 * time.Millisecond, WANInterval: time.Hour,
 	}, d, offlineMC{}, mock.NewHost(), mock.NewWAN(), mock.NewStore(), srv.log)
@@ -261,21 +265,42 @@ func TestAttentionStartProblem(t *testing.T) {
 		return items[0]
 	}
 
-	d.MCLog = missingModLog
-	if got := first(time.Now()); got.ID != "server.starting" {
-		t.Errorf("Start läuft noch: %+v", got)
+	const (
+		ready = "[21:45:01] [Server thread/INFO]: Done (1.233s)! For help, type \"help\"\n"
+		halt  = "[21:57:57] [Server thread/INFO]: System chat: [Rcon: Stopping the server]\n"
+	)
+	late := 11 * time.Minute
+	for _, c := range []struct {
+		name    string
+		log     string
+		crashes int
+		after   time.Duration
+		id      string
+		detail  string
+	}{
+		{"Start läuft noch", missingModLog, 0, 0, "server.starting", "Der Container läuft."},
+		{"hängt beim Start", missingModLog, 0, late, "server.stuck", "„Test missingdep“ braucht midnightlib"},
+		{"war schon online", runLog + ready + "java.lang.OutOfMemoryError\n", 0, late, "server.starting", ""},
+		{"Startzeile nicht mehr im Log", "java.lang.OutOfMemoryError\n", 0, late, "server.starting", ""},
+		{"Absturzschleife", missingModLog + runLog, 3, 0, "server.crashing", "midnightlib"},
+		{"Schleife, Grund unbekannt", runLog + "???\n" + runLog, 2, 0, "server.crashing", "Die Ursache steht im Log unten."},
+		{"nach vielen /stop", runLog + ready + halt + runLog, 30, 0, "server.starting", ""},
+		{"alter Fehler vor dem /stop", missingModLog + runLog + ready + halt + runLog, 5, 0, "server.starting", ""},
+	} {
+		d.MCLog, d.Crashes = c.log, c.crashes
+		if got := first(time.Now().Add(c.after)); got.ID != c.id || !strings.Contains(got.Detail, c.detail) {
+			t.Errorf("%s: %+v", c.name, got)
+		}
 	}
-	if got := first(time.Now().Add(11 * time.Minute)); got.ID != "server.stuck" || !strings.Contains(got.Detail, "„Test missingdep“ braucht midnightlib") {
-		t.Errorf("hängt: %+v", got)
-	}
+
 	st.Audit(ctx, "loader.changed", "von=0.19.4 auf=0.20.1")
-	d.Crashes = 3
-	if got := first(time.Now()); got.ID != "server.crashing" || !strings.Contains(got.Detail, "midnightlib") ||
-		!strings.Contains(got.Detail, "Zuletzt geändert: Fabric-Loader 0.19.4 → 0.20.1 (heute") {
-		t.Errorf("Absturzschleife: %+v", got)
-	}
-	d.MCLog = "nichts Bekanntes"
-	if got := first(time.Now().Add(48 * time.Hour)); got.ID != "server.crashing" || got.Detail != "Die Ursache steht im Log unten." {
-		t.Errorf("unbekannte Ursache: %+v", got)
+	st.Audit(ctx, "server.props", "Sichtweite: 32 → 10")
+	st.Audit(ctx, "server.props", "Schwierigkeit: Normal → Schwer")
+	d.MCLog, d.Crashes = missingModLog+runLog, 3
+	got := first(time.Now()).Detail
+	for _, want := range []string{"Zuletzt geändert: ", "Fabric-Loader 0.19.4 → 0.20.1 (heute", "Sichtweite: 32 → 10 (", "Schwierigkeit: Normal → Schwer ("} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q fehlt in %q", want, got)
+		}
 	}
 }
