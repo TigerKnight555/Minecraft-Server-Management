@@ -3,6 +3,7 @@ package mods_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/TigerKnight555/Minecraft-Server-Management/internal/mock"
@@ -108,8 +109,8 @@ func TestCheckSkipsPinnedFiles(t *testing.T) {
 	if total(after, "server") != total(before, "server") {
 		t.Error("Server-Profil darf sich nicht ändern")
 	}
-	for name, profile := range after.Stragglers {
-		if profile == "client" {
+	for name, profiles := range after.Stragglers {
+		if slices.Contains(profiles, "client") {
 			t.Errorf("angeheftete Datei %s als Nachzügler gemeldet", name)
 		}
 	}

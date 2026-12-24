@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -25,19 +26,23 @@ type BasepackReady struct {
 // Versions-Watch): newest MC release, Fabric loader support and per-mod
 // Modrinth readiness for both profiles.
 type WatchStatus struct {
-	Checked        time.Time         `json:"checked"`
-	CurrentVersion string            `json:"currentVersion"`
-	LatestVersion  string            `json:"latestVersion"`
-	NewerAvailable bool              `json:"newerAvailable"`
+	Checked        time.Time `json:"checked"`
+	CurrentVersion string    `json:"currentVersion"`
+	LatestVersion  string    `json:"latestVersion"`
+	NewerAvailable bool      `json:"newerAvailable"`
 	// TargetVersion ist die geprüfte Zielversion (Standard: LatestVersion).
 	// Loader, Mods, Nachzügler, Java und Basis-Pack beziehen sich auf sie.
 	TargetVersion string `json:"targetVersion,omitempty"`
 	// Candidates: Releases neuer als CurrentVersion, neueste zuerst — die
 	// wählbaren Zielversionen (keine Snapshots, kein Downgrade).
-	Candidates []string `json:"candidates,omitempty"`
-	LoaderReady    bool              `json:"loaderReady"`
-	Profiles       []ProfileReady    `json:"profiles"`
-	Stragglers     map[string]string `json:"stragglers"` // mod name -> profile
+	Candidates  []string       `json:"candidates,omitempty"`
+	LoaderReady bool           `json:"loaderReady"`
+	Profiles    []ProfileReady `json:"profiles"`
+	// Stragglers: Mod ohne Version für das Ziel -> Profile, in denen er liegt.
+	// Derselbe Mod kann auf dem Server und im Client-Paket fehlen.
+	Stragglers map[string][]string `json:"stragglers"`
+	// Unchecked: Abfrage bei Modrinth fehlgeschlagen, Bereitschaft unbekannt.
+	Unchecked map[string][]string `json:"unchecked,omitempty"`
 	// RequiredJava ist die Java-Hauptversion, die die Zielversion verlangt
 	// (0 = unbekannt). MC 26.2 braucht Java 25 — mit einem Java-21-Image
 	// startet der Server gar nicht erst (Learning 15).
@@ -83,8 +88,8 @@ type Watcher struct {
 	// prüfen" und der Lauf nach einem Update dürfen sich nicht überholen,
 	// sonst landet ein Stand mit fremder Zielversion in Last()
 	checkMu sync.Mutex
-	bus  *events.Bus  // optional; nil bus is a safe no-op
-	log  *slog.Logger // optional; nil = still
+	bus     *events.Bus  // optional; nil bus is a safe no-op
+	log     *slog.Logger // optional; nil = still
 
 	// optionaler Ankündigungs-Speicher: ohne ihn vergisst der Watcher bei
 	// jedem MSM-Neustart (= jedem Nacht-Reboot), was er schon gemeldet hat,
@@ -320,7 +325,8 @@ func (w *Watcher) Check(ctx context.Context, currentVersion, target string) (*Wa
 	status := &WatchStatus{
 		Checked:        time.Now(),
 		CurrentVersion: currentVersion,
-		Stragglers:     map[string]string{},
+		Stragglers:     map[string][]string{},
+		Unchecked:      map[string][]string{},
 	}
 
 	// 1. newest Mojang release
@@ -447,16 +453,15 @@ func (w *Watcher) Check(ctx context.Context, currentVersion, target string) (*Wa
 			pr.Total++
 			ok, err := w.api.ProjectSupports(ctx, e.ProjectID, w.loader, status.TargetVersion)
 			if err != nil {
-				continue // einzelner Fehler darf den Check nicht kippen
-			}
-			if ok {
+				// einzelner Fehler darf den Check nicht kippen
+				if w.log != nil {
+					w.log.Warn("mod readiness check failed", "mod", e.Filename, "err", err)
+				}
+				addMod(status.Unchecked, e, p.Name)
+			} else if ok {
 				pr.Ready++
 			} else {
-				name := e.Name
-				if name == "" {
-					name = e.Filename
-				}
-				status.Stragglers[name] = p.Name
+				addMod(status.Stragglers, e, p.Name)
 			}
 		}
 		status.Profiles = append(status.Profiles, pr)
@@ -469,4 +474,13 @@ func (w *Watcher) Check(ctx context.Context, currentVersion, target string) (*Wa
 		}
 	}
 	return status, nil
+}
+
+// addMod trägt den Mod so ein, dass jede gezählte Datei auch genannt wird.
+func addMod(list map[string][]string, e Entry, profile string) {
+	name := e.Name
+	if name == "" || slices.Contains(list[name], profile) {
+		name = e.Filename // zwei Dateien mit gleichem Mod-Namen im selben Profil
+	}
+	list[name] = append(list[name], profile)
 }

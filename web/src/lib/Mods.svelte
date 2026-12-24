@@ -164,6 +164,9 @@
       + ' — wird beim nächsten Neustart an die Spieler verteilt')
 
   const doDiscard = (e) => run(() => discardMod(profile, e.filename), () => `Vormerkung für ${e.name || e.filename} verworfen`)
+  // Mod → Profile; ein Mod kann auf dem Server und im Client-Paket fehlen
+  const modList = (list) =>
+    Object.entries(list).map(([m, ps]) => `${m} (${ps.map((p) => (p === 'server' ? 'Server' : 'Client')).join(' + ')})`).join(', ')
 </script>
 
 <div class="panel wide">
@@ -181,7 +184,12 @@
         </div>
         {#if Object.keys(watch.stragglers ?? {}).length}
           <div class="stragglers">
-            Nachzügler: {Object.entries(watch.stragglers).map(([m, p]) => `${m} (${p === 'server' ? 'Server' : 'Client'})`).join(', ')}
+            Nachzügler: {modList(watch.stragglers)}
+          </div>
+        {/if}
+        {#if Object.keys(watch.unchecked ?? {}).length}
+          <div class="stragglers">
+            Konnte nicht geprüft werden: {modList(watch.unchecked)}. Modrinth hat nicht geantwortet, bitte später noch mal prüfen.
           </div>
         {/if}
       {:else}

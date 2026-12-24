@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -573,8 +574,8 @@ func (o *Orchestrator) clientStragglers(version string, nowAvailable map[string]
 		return nil
 	}
 	var out []string
-	for name, profile := range last.Stragglers {
-		if profile == "client" && !nowAvailable[name] {
+	for name, profiles := range last.Stragglers {
+		if slices.Contains(profiles, "client") && !nowAvailable[name] {
 			out = append(out, name)
 		}
 	}
