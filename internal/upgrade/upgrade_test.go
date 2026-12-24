@@ -290,7 +290,7 @@ func TestClientStragglersAreNamed(t *testing.T) {
 	ch, cancel := bus.Subscribe(16)
 	defer cancel()
 	st := readyFor("26.2", 0)
-	st.Stragglers = map[string]string{"Xaero's Minimap": "client", "Lithium": "server"}
+	st.Stragglers = map[string][]string{"Xaero's Minimap": {"client"}, "Lithium": {"server"}}
 	o := New(f, f, f, f.mcStatus, f, f, fixedReadiness{st}, f, bus, "mc-fabric", testLogger())
 	o.WarnMinutes = 1
 	o.WarnStep = time.Millisecond
@@ -346,7 +346,7 @@ func TestEmptyClientPackIsNoError(t *testing.T) {
 func TestStaleStragglersIgnored(t *testing.T) {
 	f := &fakes{backupOK: true}
 	st := readyFor("26.2", 0)
-	st.Stragglers = map[string]string{"Xaero's Minimap": "client"}
+	st.Stragglers = map[string][]string{"Xaero's Minimap": {"client"}}
 	o := New(f, f, f, f.mcStatus, f, f, fixedReadiness{st}, f, events.New(), "mc-fabric", testLogger())
 	if got := o.clientStragglers("26.3", nil); len(got) != 0 {
 		t.Errorf("Nachzügler einer anderen Zielversion übernommen: %v", got)
@@ -361,7 +361,7 @@ func TestStaleStragglersIgnored(t *testing.T) {
 func TestFreshlyUpdatedModIsNoStraggler(t *testing.T) {
 	f := &fakes{backupOK: true}
 	st := readyFor("26.2", 0)
-	st.Stragglers = map[string]string{"Xaero's Minimap": "client", "Iris": "client"}
+	st.Stragglers = map[string][]string{"Xaero's Minimap": {"client"}, "Iris": {"client"}}
 	o := New(f, f, f, f.mcStatus, f, f, fixedReadiness{st}, f, events.New(), "mc-fabric", testLogger())
 	got := o.clientStragglers("26.2", map[string]bool{"Iris": true})
 	if fmt.Sprint(got) != "[Xaero's Minimap]" {
@@ -674,7 +674,7 @@ func TestPinnedPackModIsNoStraggler(t *testing.T) {
 	ch, cancel := bus.Subscribe(16)
 	defer cancel()
 	st := readyFor("26.2", 0)
-	st.Stragglers = map[string]string{"Xaero's Minimap": "client", "Sodium": "client"}
+	st.Stragglers = map[string][]string{"Xaero's Minimap": {"client"}, "Sodium": {"client"}}
 	o := New(f, f, f, f.mcStatus, f, f, fixedReadiness{st}, f, bus, "mc-fabric", testLogger())
 	o.WarnMinutes = 1
 	o.WarnStep = time.Millisecond

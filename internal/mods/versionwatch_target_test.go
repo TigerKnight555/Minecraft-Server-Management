@@ -204,3 +204,48 @@ func TestCheckEmptyLatestIsUpstreamError(t *testing.T) {
 		t.Errorf("err = %v, want Upstream-Fehler", err)
 	}
 }
+
+type flakyAPI struct{ *mock.Modrinth }
+
+func (f flakyAPI) ProjectSupports(_ context.Context, projectID, _, _ string) (bool, error) {
+	if projectID == "proj-1" {
+		return false, errors.New("503")
+	}
+	return projectID != "proj-0", nil
+}
+
+// Jeder Mod, der in „18/21" fehlt, muss auch genannt sein: derselbe Mod auf
+// Server und Client ebenso wie eine fehlgeschlagene Abfrage.
+func TestEveryMissingModIsNamed(t *testing.T) {
+	mgr, _, _ := setup(t)
+	ctx := context.Background()
+	mgr.CheckUpdates(ctx, "server", "1.21.11")
+	mgr.CheckUpdates(ctx, "client", "1.21.11")
+	w := mods.NewWatcher(flakyAPI{mock.NewModrinth()}, mgr, "fabric")
+	srv := newJSONServer(t, map[string]string{
+		"/manifest": `{"latest":{"release":"1.22"}}`,
+		"/fabric":   `[{"version":"1.22","stable":true}]`,
+	})
+	w.SetEndpoints(srv+"/manifest", srv+"/fabric")
+	st, err := w.Check(ctx, "1.21.11", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, both := map[string]int{}, false
+	for _, list := range []map[string][]string{st.Stragglers, st.Unchecked} {
+		for _, profiles := range list {
+			both = both || len(profiles) == 2
+			for _, p := range profiles {
+				named[p]++
+			}
+		}
+	}
+	for _, p := range st.Profiles {
+		if named[p.Profile] != p.Total-p.Ready {
+			t.Errorf("%s: %d/%d bereit, aber %d genannt", p.Profile, p.Ready, p.Total, named[p.Profile])
+		}
+	}
+	if !both || len(st.Unchecked) == 0 {
+		t.Errorf("Testvoraussetzung: Mod in beiden Profilen und ein Abfragefehler: %+v / %+v", st.Stragglers, st.Unchecked)
+	}
+}
