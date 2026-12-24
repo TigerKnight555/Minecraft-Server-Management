@@ -113,6 +113,15 @@ func (d *Docker) TailLogs(_ context.Context, id string, _ int) (string, error) {
 
 // propsJob spielt die Skripte von mcsettings nach.
 func (d *Docker) propsJob(script string) (bool, error) {
+	if icon := filepath.Join(d.JobDir, "data", "server-icon.png"); strings.Contains(script, "cat /job/server-icon.png") {
+		b, err := os.ReadFile(filepath.Join(d.JobDir, "server-icon.png"))
+		if err != nil {
+			return true, err
+		}
+		return true, os.WriteFile(icon, b, 0o644)
+	} else if strings.Contains(script, "rm -f /data/server-icon.png") {
+		return true, os.Remove(icon)
+	}
 	if !strings.Contains(script, "server.properties") {
 		return false, nil
 	}

@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte'
+  import ServerIcon from './ServerIcon.svelte'
   import { serverSettings, serverSettingsProgress, setServerLive, saveServerProps, unsavedSettings } from './stream.js'
 
   const LEVELS = [['peaceful', 'Friedlich'], ['easy', 'Einfach'], ['normal', 'Normal'], ['hard', 'Schwer']]
@@ -147,6 +148,8 @@
       {:else if live}<p class={live.ok ? 'ok-msg' : 'err-msg'} role="status">{live.ok ? '✔' : '✖'} {live.text}</p>{/if}
     {/if}
   </div>
+
+  <ServerIcon {st} onchange={() => load(true)} />
 
   <div class="panel wide">
     <h2>Server</h2>
