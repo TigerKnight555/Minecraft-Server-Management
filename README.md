@@ -53,6 +53,11 @@ Homeserver getestet.
   Server überlastet ist, und schlägt passende Werte für Sichtweite und
   Simulationsweite vor. Nach einer Änderung zeigt sie im Vergleich bei gleicher
   Spielerzahl, ob es geholfen hat; Minuten mit Spielern bleiben dafür ein Jahr
+- **Startfehler im Klartext:** startet Minecraft nicht, nennt „Was ist los?" die
+  Ursache aus dem Log (z. B. welcher Mod fehlt oder nicht passt) und was sich in
+  den letzten 24 Stunden geändert hat
+- **Diagnose-Bericht:** Textdatei für die Fehlersuche per Knopf in den
+  Einstellungen; Zugangsdaten und IP-Adressen sind verdeckt
 - **„Was ist los?":** ganz oben im Dashboard steht, was gerade Aufmerksamkeit
   braucht (Ausfall, überfälliges Backup, Lags, volle Platte, Updates), mit
   Sprung zum passenden Tab

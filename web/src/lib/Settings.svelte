@@ -1,6 +1,7 @@
 <script>
   import { onMount, onDestroy } from 'svelte'
   import DropboxConnect from './DropboxConnect.svelte'
+  import { parseNotes } from './notes.js'
   import { unsavedSettings, getSettings, saveSettings, testDiscord, testModrinth, testDropbox, selfUpdateStatus, selfUpdateApply } from './stream.js'
 
   let view = $state(null)
@@ -351,6 +352,17 @@ ${upd.rollback ? 'Startet die neue Version nicht sauber, kommt die jetzige von s
           {/if}
           <button class="btn" onclick={() => loadUpdate(true)}>Jetzt prüfen</button>
         </div>
+        {#if upd.newer && upd.notes?.length}
+          <details class="notes">
+            <summary>Was ist neu?{upd.notes.length > 1 ? ` (${upd.notes.length} Versionen)` : ''}</summary>
+            {#each upd.notes as n (n.tag)}
+              <h3>{n.name || n.tag}</h3>
+              {#each parseNotes(n.body) as b, i (i)}
+                <p class={b.type}>{b.type === 'item' ? '• ' : ''}{b.text}</p>
+              {/each}
+            {/each}
+          </details>
+        {/if}
         {#if upd.rollback}
           <p class="dim">Startet eine neue Version nicht sauber, stellt MSM die vorherige von selbst wieder her.</p>
         {:else}
@@ -363,6 +375,15 @@ ${upd.rollback ? 'Startet die neue Version nicht sauber, kommt die jetzige von s
         <p class="dim">Versions-Check nicht verfügbar.</p>
       {/if}
       {@render result('update')}
+    </section>
+
+    <section class="panel">
+      <h2>Diagnose</h2>
+      <p class="dim">
+        Ein Bericht für die Fehlersuche: Versionen, Einstellungen, Mods, Leistung, letzte Aktionen und Logs.
+        Zugangsdaten und IP-Adressen sind verdeckt, Spielernamen nicht. Sieh ihn kurz durch, bevor du ihn weitergibst.
+      </p>
+      <div class="row"><a class="btn" href="/api/diagnostics" download>Bericht herunterladen</a></div>
     </section>
   </div>
 
@@ -404,6 +425,13 @@ ${upd.rollback ? 'Startet die neue Version nicht sauber, kommt die jetzige von s
   .check { display: flex; gap: 0.5rem; align-items: center; font-size: 0.85rem; }
   .check input { padding: 0; }
   .ok-msg { color: var(--accent); font-size: 0.85rem; margin: 0.4rem 0; }
+  a.btn { text-decoration: none; display: inline-block; }
+  .notes { margin: 0.6rem 0; font-size: 0.85rem; }
+  .notes summary { cursor: pointer; }
+  .notes h3 { margin: 0.9rem 0 0.3rem; font-size: 0.95rem; }
+  .notes p { margin: 0.25rem 0; color: var(--text-dim); }
+  .notes .head { margin-top: 0.6rem; color: var(--text); font-weight: 600; }
+  .notes .item { padding-left: 0.9rem; text-indent: -0.9rem; margin-left: 0.4rem; }
   .howto { margin-top: 1.2rem; font-size: 0.85rem; }
   .howto .grid { margin-top: 0.6rem; }
   .howto summary { cursor: pointer; color: var(--text); }

@@ -28,7 +28,7 @@
 
   let problems = $derived((items ?? []).filter((i) => i.level === 'error' || i.level === 'warn'))
   let notes = $derived((items ?? []).filter((i) => i.level === 'busy' || i.level === 'info'))
-  const NAMES = { perf: 'Leistung', mods: 'Mods', routines: 'Routinen', backups: 'Backups', settings: 'Einstellungen' }
+  const NAMES = { server: 'Server', perf: 'Leistung', mods: 'Mods', routines: 'Routinen', backups: 'Backups', settings: 'Einstellungen' }
   const ICONS = { error: '✖', warn: '⚠', busy: '⏳', info: '•' }
   const LABELS = { error: 'Problem', warn: 'Warnung', busy: 'Läuft gerade', info: 'Hinweis' }
 </script>

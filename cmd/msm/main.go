@@ -234,6 +234,13 @@ func main() {
 	}
 	log.Info("discord notifier running", "webhooks", len(cfg.DiscordHooks()))
 
+	// ohne MSM_RCON_PASSWORD ist rcon nil: Fehler melden statt abstürzen
+	rconExec := func(ctx context.Context, cmd string) (string, error) {
+		if rcon == nil {
+			return "", errors.New("RCON ist nicht eingerichtet (MSM_RCON_PASSWORD fehlt)")
+		}
+		return rcon.Exec(ctx, cmd)
+	}
 	sched := scheduler.New(admin.(scheduler.RoutineStore), rcon, controller, coll, log)
 	sched.SetBus(bus)
 	sched.SetStateStore(kvSet)
@@ -327,7 +334,9 @@ func main() {
 	perfDone := make(chan struct{})
 	go func() { defer close(perfDone); perf.Run(ctx) }()
 	// vor sq.Close (defer, LIFO): der Monitor speichert beim Beenden noch den offenen Lag
-	defer func() { <-perfDone }()
+	// stop zuerst: nach einem Absturz in main liefe der Monitor sonst weiter und
+	// MSM bliebe hängen, statt sich zu beenden und neu zu starten
+	defer func() { stop(); <-perfDone }()
 	if ds, ok := admin.(hostctl.DesiredStore); ok {
 		rec := hostctl.NewReconciler(ds, controller, coll, mcState, hostState, bus, mcName, log)
 		if kvGet != nil {
@@ -576,13 +585,13 @@ func main() {
 				return controller.StopContainer(ctx, upgrade.ResolveID(coll, mcName))
 			},
 			Exec: func(ctx context.Context, cmd string) error {
-				_, err := rcon.Exec(ctx, cmd)
+				_, err := rconExec(ctx, cmd)
 				return err
 			},
 			WarnMinutes: 5, WarnStep: time.Minute, PollStep: 5 * time.Second, OnlineTimeout: 20 * time.Minute,
 		}
 		go world.Resume(ctx)
-		serverSettings = &mcsettings.Service{World: world, Exec: rcon.Exec, Bus: bus, Log: log, Get: kvGet, Set: kvSet,
+		serverSettings = &mcsettings.Service{World: world, Exec: rconExec, Bus: bus, Log: log, Get: kvGet, Set: kvSet,
 			Failed: func(reason string) {
 				if err := admin.Audit(context.WithoutCancel(ctx), storage.ActionServerPropsFailed, reason); err != nil {
 					log.Error("audit write failed", "err", err)
@@ -694,6 +703,9 @@ func main() {
 		log.Warn("MSM_ADMIN_PASSWORD_HASH not set — dashboard runs WITHOUT login (nur für Entwicklung akzeptabel)")
 	}
 	authmgr := auth.NewManager(passwordHash, log)
+	if authmgr.Enabled() {
+		authmgr.Persist(func() string { return kvGet("auth.sessions") }, func(v string) { kvSet("auth.sessions", v) })
+	}
 
 	frontend, err := web.Dist()
 	if err != nil {
@@ -719,7 +731,7 @@ func main() {
 			RestoreTest:    restoreTest,
 			World:          world,
 			ServerSettings: serverSettings,
-			Players:        &players.Service{DataDir: mcDataDir, Exec: rcon.Exec},
+			Players:        &players.Service{DataDir: mcDataDir, Exec: rconExec},
 			Second:         second,
 			SelfBackup:     selfBackup,
 			MCDataDir:      mcDataDir,
@@ -743,6 +755,7 @@ func main() {
 			Frontend:          frontend,
 			Perf:              perf,
 			PerfHistory:       perfHistory,
+			Secrets:           func() []string { return append(cfg.Secrets(), envSecrets(os.Environ())...) },
 			NetDegraded:       netWatch.Degraded,
 			NASConfigured:     *mockMode || os.Getenv("MSM_NAS_PATH") != "",
 			Log:               log,
@@ -779,6 +792,21 @@ func runHealthcheck(addr string) int {
 		return 1
 	}
 	return 0
+}
+
+// envSecrets liefert die Werte aller Umgebungsvariablen, deren Name nach
+// Zugangsdaten klingt.
+func envSecrets(env []string) (out []string) {
+	for _, e := range env {
+		name, value, _ := strings.Cut(e, "=")
+		for _, word := range []string{"PASSWORD", "TOKEN", "SECRET", "KEY", "WEBHOOK"} {
+			if strings.Contains(name, word) {
+				out = append(out, value)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func pruneLoop(ctx context.Context, s *storage.SQLite, log *slog.Logger) {

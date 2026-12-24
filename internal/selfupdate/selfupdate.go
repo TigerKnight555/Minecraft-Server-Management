@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,10 +34,18 @@ type Status struct {
 	Latest    string    `json:"latest"`          // neuester Tag auf GitHub
 	Newer     bool      `json:"newer"`           // Update verfügbar?
 	CheckedAt time.Time `json:"checkedAt"`       // letzter erfolgreicher Check
+	Notes     []Note    `json:"notes,omitempty"` // was seit der laufenden Version neu ist, neueste zuerst
 	Error     string    `json:"error,omitempty"` // letzter Check-Fehler (z. B. Repo privat)
 
 	Rollback bool                      `json:"rollback"`         // Host-Helfer kann ein kaputtes Update zurücknehmen
 	Result   *hostctl.SelfUpdateResult `json:"result,omitempty"` // Rückmeldung zum letzten Update
+}
+
+// Note ist der Text eines Releases auf GitHub.
+type Note struct {
+	Tag  string `json:"tag"`
+	Name string `json:"name"`
+	Body string `json:"body"` // Markdown
 }
 
 // Signaler writes the host request (hostctl.Signaler satisfies this).
@@ -92,6 +101,11 @@ func (c *Checker) view() Status {
 // Check fetches the tags and updates the status.
 func (c *Checker) Check(ctx context.Context) (Status, error) {
 	latest, err := c.latestTag(ctx)
+	newer := latest != "" && !sameVersion(c.current, latest) && !newerOrEqual(c.current, latest)
+	var notes []Note
+	if newer {
+		notes = c.releaseNotes(ctx, latest)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
@@ -100,7 +114,8 @@ func (c *Checker) Check(ctx context.Context) (Status, error) {
 	}
 	c.status = Status{
 		Latest:    latest,
-		Newer:     latest != "" && !sameVersion(c.current, latest) && !newerOrEqual(c.current, latest),
+		Newer:     newer,
+		Notes:     notes,
 		CheckedAt: time.Now(),
 	}
 	return c.view(), nil
@@ -190,6 +205,50 @@ func (c *Checker) latestTag(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("keine semver-Tags (vX.Y.Z) gefunden — Releases bitte so taggen")
 	}
 	return best, nil
+}
+
+// releaseNotes holt die Release-Texte zwischen laufender und neuester Version.
+// Ohne sie geht das Update genauso, ein Fehler bleibt deshalb folgenlos.
+func (c *Checker) releaseNotes(ctx context.Context, latest string) []Note {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		fmt.Sprintf("%s/repos/%s/releases?per_page=30", c.apiBase, c.repo), nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var releases []struct {
+		Tag   string `json:"tag_name"`
+		Name  string `json:"name"`
+		Body  string `json:"body"`
+		Draft bool   `json:"draft"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&releases) != nil {
+		return nil
+	}
+	_, known := parseSemver(c.current)
+	var out []Note
+	for _, r := range releases {
+		if _, ok := parseSemver(r.Tag); !ok || r.Draft || !newerOrEqual(latest, r.Tag) {
+			continue
+		}
+		// ohne bekannte laufende Version (Entwicklungsstand) nur die neueste
+		if known && newerOrEqual(c.current, r.Tag) || !known && r.Tag != latest {
+			continue
+		}
+		out = append(out, Note{Tag: r.Tag, Name: r.Name, Body: r.Body})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Tag != out[j].Tag && newerOrEqual(out[i].Tag, out[j].Tag)
+	})
+	return out
 }
 
 // parseSemver akzeptiert vX, vX.Y, vX.Y.Z (mit oder ohne v).
