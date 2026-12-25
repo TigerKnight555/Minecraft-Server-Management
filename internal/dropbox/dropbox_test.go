@@ -105,6 +105,9 @@ func TestShareLinkReusesExisting(t *testing.T) {
 	}
 }
 
+// New: feste Zugangsdaten statt des Einstellungs-Speichers.
+func New(cfg Config) *Client { return NewDynamic(func() Config { return cfg }) }
+
 func TestZipDirs(t *testing.T) {
 	base := t.TempDir()
 	mods := filepath.Join(base, "mods")
@@ -116,7 +119,7 @@ func TestZipDirs(t *testing.T) {
 	os.WriteFile(filepath.Join(shaders, "s.zip"), []byte("SSS"), 0o644)
 
 	var buf bytes.Buffer
-	n, err := ZipDirs(&buf, map[string]string{"mods": mods, "shaderpacks": shaders, "resourcepacks": filepath.Join(base, "fehlt")})
+	n, err := zipAll(&buf, map[string]string{"mods": mods, "shaderpacks": shaders, "resourcepacks": filepath.Join(base, "fehlt")}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

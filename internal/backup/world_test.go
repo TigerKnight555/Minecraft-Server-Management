@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ type rig struct {
 	badStart int // so viele Starts kommen nicht hoch
 	players  int
 	said     []string
-	reserved bool
+	reserved atomic.Bool
 	ev       <-chan events.Event
 }
 
@@ -43,16 +44,15 @@ func newRig(t *testing.T) *rig {
 	ch, stop := bus.Subscribe(8)
 	t.Cleanup(stop)
 	g.ev = ch
-	kv := map[string]string{}
+	get, set := backup.MemKV()
 	g.World = &backup.World{
 		Restore: restore, Bus: bus, Log: log,
-		Get: func(k string) string { return kv[k] }, Set: func(k, v string) { kv[k] = v },
+		Get: get, Set: set,
 		Reserve: func(string) (func(), error) {
-			if g.reserved {
+			if !g.reserved.CompareAndSwap(false, true) {
 				return nil, errors.New("belegt")
 			}
-			g.reserved = true
-			return func() { g.reserved = false }, nil
+			return func() { g.reserved.Store(false) }, nil
 		},
 		SetDown: func(bool) {}, DataDir: filepath.Join(g.dir, "data"),
 		MC: func() collector.MCStatus {
@@ -88,7 +88,7 @@ func (g *rig) wait(t *testing.T) backup.WorldStatus {
 	for i := 0; i < 1000 && g.Active(); i++ {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if g.Active() || g.reserved {
+	if g.Active() || g.reserved.Load() {
 		t.Fatal("läuft noch oder Sperre nicht freigegeben")
 	}
 	return g.Status()
@@ -171,11 +171,11 @@ func TestWorldResetStoppedServerStaysOff(t *testing.T) {
 
 func TestWorldResetFailsBeforeTouchingServer(t *testing.T) {
 	g := newRig(t)
-	g.reserved = true
+	g.reserved.Store(true)
 	if g.Begin(context.Background(), g.Restore, snap) == nil || g.Active() {
 		t.Error("trotz Sperre gestartet")
 	}
-	g.reserved = false
+	g.reserved.Store(false)
 	g.Stop = func(context.Context) error { return errors.New("klemmt") }
 	g.Begin(context.Background(), g.Restore, snap)
 	st := g.wait(t)

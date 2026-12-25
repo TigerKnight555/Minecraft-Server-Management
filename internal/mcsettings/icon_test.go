@@ -35,7 +35,7 @@ func TestIconSetAndRemove(t *testing.T) {
 	if b, err := g.IconPNG(); err != nil || !bytes.HasPrefix(b, []byte("\x89PNG")) {
 		t.Errorf("Bild nicht lesbar: %v", err)
 	}
-	if g.starts != 0 || g.reserved || g.Active() {
+	if g.starts != 0 || g.reserved.Load() || g.Active() {
 		t.Error("Server neu gestartet oder Sperre nicht frei")
 	}
 	g.started = time.Now().Add(time.Minute)
@@ -62,7 +62,8 @@ func TestIconRejects(t *testing.T) {
 	if g.SetIcon(ctx, good) == nil {
 		t.Error("trotz ICON in der Docker-Konfiguration angenommen")
 	}
-	g.env, g.reserved = nil, true
+	g.env = nil
+	g.reserved.Store(true)
 	if g.SetIcon(ctx, good) == nil {
 		t.Error("trotz Sperre angenommen")
 	}

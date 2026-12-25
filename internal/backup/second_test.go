@@ -22,8 +22,7 @@ func newSecond(t *testing.T, d *fakeDocker, configured bool) (*Second, <-chan ev
 	}
 	s := NewSecond(d, list, "mc-backup2", testLogger())
 	s.PollStep, s.Timeout = time.Millisecond, time.Second
-	kv := map[string]string{}
-	s.Get, s.Set = func(k string) string { return kv[k] }, func(k, v string) { kv[k] = v }
+	s.Get, s.Set = MemKV()
 	s.Bus = events.New()
 	ch, cancel := s.Bus.Subscribe(8)
 	t.Cleanup(cancel)

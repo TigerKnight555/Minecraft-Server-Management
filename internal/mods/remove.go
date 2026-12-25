@@ -302,7 +302,9 @@ func (m *Manager) StageUploads(ctx context.Context, profiles []string, category,
 		for _, p := range ps {
 			sdir := stagingDir(p)
 			dst := filepath.Join(sdir, filename)
-			if err := os.MkdirAll(sdir, 0o755); err == nil {
+			err := os.MkdirAll(sdir, 0o755)
+			if err == nil {
+				os.Remove(dst) // Rest eines abgebrochenen Versuchs, steht in keiner Liste
 				err = linkOrCopy(f.Path, dst)
 			}
 			if err != nil {
