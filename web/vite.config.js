@@ -13,5 +13,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // wie unter Vite 6: der neue Standard ließe ältere Handys und Tablets aus
+    target: ['es2020', 'chrome87', 'edge88', 'firefox78', 'safari14'],
   },
 })
