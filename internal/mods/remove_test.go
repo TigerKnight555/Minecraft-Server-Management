@@ -266,6 +266,38 @@ func TestStageUploadsBothProfiles(t *testing.T) {
 	}
 }
 
+// Lässt sich die Datei nicht ablegen, darf nichts als vorgemerkt gelten.
+func TestStageUploadsReportsFailedCopy(t *testing.T) {
+	mgr, _, serverDir, _ := addSetup(t)
+	f := spool(t, mgr, mods.ProfileServer, []byte("eigener mod"))
+	os.Remove(f.Path)
+	if _, err := mgr.StageUploads(context.Background(), []string{mods.ProfileServer}, "mods", "custom.jar", f); err == nil {
+		t.Error("Erfolg gemeldet, obwohl die Datei fehlt")
+	}
+	if mgr.HasStaged(mods.ProfileServer) {
+		t.Error("fehlende Datei vorgemerkt")
+	}
+	if _, err := os.Stat(filepath.Join(serverDir, ".msm-staging", "custom.jar")); err == nil {
+		t.Error("Datei im Staging")
+	}
+}
+
+// Ein Rest aus einem abgebrochenen Versuch wird ersetzt, nicht übernommen.
+func TestStageUploadsReplacesLeftover(t *testing.T) {
+	mgr, _, serverDir, _ := addSetup(t)
+	f := spool(t, mgr, mods.ProfileServer, []byte("neu"))
+	left := filepath.Join(serverDir, ".msm-staging", "custom.jar")
+	if err := os.WriteFile(left, []byte("alter Rest"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.StageUploads(context.Background(), []string{mods.ProfileServer}, "mods", "custom.jar", f); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(left); string(got) != "neu" {
+		t.Errorf("staging = %q", got)
+	}
+}
+
 func TestSpoolUploadLimit(t *testing.T) {
 	mgr, _, serverDir, _ := addSetup(t)
 	big := io.LimitReader(zeros{}, mods.MaxUploadBytes+1)

@@ -168,6 +168,10 @@ Semver-Tags (`vX.Y.Z`) versehen, dringende Korrekturen über `hotfix/*`.
 Details zum Entwicklungs-Setup (inklusive Mock-Modus ohne Docker und
 Minecraft) in [INSTALL.md](INSTALL.md#entwicklung).
 
+Bei jedem Push laufen auf GitHub alle Tests samt Race-Detektor, eine Suche
+nach bekannten Sicherheitslücken und ein Start des fertigen Images
+([tests.yml](.github/workflows/tests.yml)). Veröffentlicht wird dabei nichts.
+
 ## Unterstützung
 
 Wer das Projekt unterstützen möchte:
