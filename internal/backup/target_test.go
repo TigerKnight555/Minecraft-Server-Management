@@ -47,10 +47,9 @@ func secondRig(t *testing.T) (*rig, *deadNAS, *backup.Second) {
 	d := &deadNAS{Docker: g.docker, dead: "mc-restore"}
 	r := backup.NewRestore(d, all{g.docker}, "mc-restore", g.dir, g.Log)
 	r.PollStep = time.Millisecond
-	kv := map[string]string{}
 	c := backup.NewSecond(d, all{g.docker}, "mc-backup2", g.Log)
 	c.PollStep, c.Bus = time.Millisecond, events.New()
-	c.Get, c.Set = func(k string) string { return kv[k] }, func(k, v string) { kv[k] = v }
+	c.Get, c.Set = backup.MemKV()
 	r.AddSecond(backup.SecondRestoreContainer, c)
 	g.Restore = r
 	return g, d, c

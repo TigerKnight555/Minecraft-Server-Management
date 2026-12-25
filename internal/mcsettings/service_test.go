@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,9 +30,9 @@ type rig struct {
 	players          int
 	env              []string
 	started          time.Time
-	reserved         bool
+	reserved         atomic.Bool
 	ev               <-chan events.Event
-	kv               map[string]string
+	kv               sync.Map
 }
 
 func newRig(t *testing.T) *rig {
@@ -41,7 +43,7 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &rig{docker: mock.NewDocker(), rcon: mock.NewRCON(), file: filepath.Join(data, "server.properties"), started: time.Unix(1000, 0), kv: map[string]string{}}
+	g := &rig{docker: mock.NewDocker(), rcon: mock.NewRCON(), file: filepath.Join(data, "server.properties"), started: time.Unix(1000, 0)}
 	g.docker.JobDir = dir
 	restore := backup.NewRestore(g.docker, nil, "mc-restore", dir, log)
 	restore.PollStep = time.Millisecond
@@ -49,15 +51,15 @@ func newRig(t *testing.T) *rig {
 	ch, stop := bus.Subscribe(8)
 	t.Cleanup(stop)
 	g.ev = ch
-	get, set := func(k string) string { return g.kv[k] }, func(k, v string) { g.kv[k] = v }
+	get := func(k string) string { v, _ := g.kv.Load(k); s, _ := v.(string); return s }
+	set := func(k, v string) { g.kv.Store(k, v) }
 	world := &backup.World{
 		Restore: restore, Bus: bus, Log: log, Get: get, Set: set, DataDir: data,
 		Reserve: func(string) (func(), error) {
-			if g.reserved {
+			if !g.reserved.CompareAndSwap(false, true) {
 				return nil, errors.New("belegt")
 			}
-			g.reserved = true
-			return func() { g.reserved = false }, nil
+			return func() { g.reserved.Store(false) }, nil
 		},
 		SetDown: func(bool) {},
 		MC: func() collector.MCStatus {
@@ -93,7 +95,7 @@ func (g *rig) apply(t *testing.T, values map[string]string) mcsettings.Status {
 	for i := 0; i < 1000 && g.Active(); i++ {
 		time.Sleep(2 * time.Millisecond)
 	}
-	if g.Active() || g.reserved {
+	if g.Active() || g.reserved.Load() {
 		t.Fatal("läuft noch oder Sperre nicht frei")
 	}
 	return g.Progress()
@@ -254,7 +256,7 @@ func TestApplyRejects(t *testing.T) {
 			t.Errorf("%v angenommen", v)
 		}
 	}
-	g.reserved = true
+	g.reserved.Store(true)
 	if _, err := g.Apply(ctx, map[string]string{"max-players": "7"}); err == nil {
 		t.Error("trotz Sperre gestartet")
 	}
@@ -262,7 +264,8 @@ func TestApplyRejects(t *testing.T) {
 		t.Error("Datei verändert")
 	}
 	// das Image rührt die Datei nicht an, dann ist auch nichts festgelegt
-	g.reserved, g.env = false, []string{"VIEW_DISTANCE=10", "OVERRIDE_SERVER_PROPERTIES=false"}
+	g.reserved.Store(false)
+	g.env = []string{"VIEW_DISTANCE=10", "OVERRIDE_SERVER_PROPERTIES=false"}
 	if st := g.apply(t, map[string]string{"view-distance": "12"}); !st.Last.OK {
 		t.Errorf("%+v", st.Last)
 	}
@@ -270,9 +273,9 @@ func TestApplyRejects(t *testing.T) {
 
 func TestResumeStartsServerAgain(t *testing.T) {
 	g := newRig(t)
-	g.kv["server.settings"] = `{"down":true}`
+	g.Set("server.settings", `{"down":true}`)
 	g.Resume(context.Background())
-	if g.starts != 1 || g.reserved || strings.Contains(g.kv["server.settings"], `"down"`) {
-		t.Errorf("starts=%d kv=%s", g.starts, g.kv["server.settings"])
+	if g.starts != 1 || g.reserved.Load() || strings.Contains(g.Get("server.settings"), `"down"`) {
+		t.Errorf("starts=%d kv=%s", g.starts, g.Get("server.settings"))
 	}
 }
