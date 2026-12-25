@@ -4,7 +4,7 @@
 # Aufruf im MSM-Ordner: bash scripts/restore-msm.sh <NAS-Pfad> [Backup-ID]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-IMAGE=restic/restic:0.18.1
+IMAGE=restic/restic:0.20.0
 die() { echo "FEHLER: $*" >&2; exit 1; }
 
 NAS="${1:-$(sed -n 's/^MSM_NAS_PATH=//p' .env 2>/dev/null | tail -n1)}"

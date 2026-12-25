@@ -127,7 +127,7 @@ services:
   # Exit-Code. Profil "backup" hält ihn aus dem normalen `up -d` heraus;
   # einmalig anlegen mit:  docker compose --profile backup up -d --no-start mc-backup
   mc-backup:
-    image: restic/restic:0.18.1
+    image: restic/restic:0.20.0
     container_name: mc-backup
     profiles: ["backup"]
     restart: "no"
@@ -144,7 +144,7 @@ services:
         restic cat config >/dev/null 2>&1 || restic init
         restic backup /msm/data/backup /msm/env /msm/client-pack --host msm
         self=$$?
-        # restic meldet Erfolg, auch wenn eine Quelle fehlt
+        # eigener Code statt des allgemeinen restic-Fehlers 3
         [ -s /msm/data/backup/msm.db ] && [ -s /msm/env ] || self=90
         restic backup /data --host mc-fabric \
           --exclude /data/mods/.msm-staging --exclude /data/.msm-restore \
@@ -178,7 +178,7 @@ services:
   # dabei schon wieder. Einmalig: MSM_BACKUP2_PATH in .env setzen, dann
   #   docker compose --profile backup2 up -d --no-start mc-backup2 mc-restore2
   mc-backup2:
-    image: restic/restic:0.18.1
+    image: restic/restic:0.20.0
     container_name: mc-backup2
     profiles: ["backup2"]
     restart: "no"
@@ -229,7 +229,7 @@ services:
   # startet diesen Container. Anlegen zusammen mit mc-backup:
   #   docker compose --profile backup up -d --no-start mc-restore
   mc-restore:
-    image: restic/restic:0.18.1
+    image: restic/restic:0.20.0
     container_name: mc-restore
     profiles: ["backup"]
     restart: "no"
@@ -253,7 +253,7 @@ services:
   # Wiederherstellen aus dem zweiten Ziel. Bindet das NAS bewusst nicht ein:
   # Ist es weg, startet mc-restore nicht mehr, dieser Container schon.
   mc-restore2:
-    image: restic/restic:0.18.1
+    image: restic/restic:0.20.0
     container_name: mc-restore2
     profiles: ["backup2"]
     restart: "no"

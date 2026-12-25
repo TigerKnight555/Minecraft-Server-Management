@@ -163,6 +163,15 @@ setze `MSM_NAS_PATH` in der `.env` auf ein neues Laufwerk und führe aus:
 docker compose --profile backup up -d --no-start mc-backup mc-restore
 ```
 
+Das Update über das Dashboard erneuert nur MSM selbst. Bringt eine Version ein
+neues restic mit, laufen die Backup-Container bis zu diesem Befehl mit dem alten
+weiter; Archiv und Wiederherstellung funktionieren solange unverändert. Mit
+zweitem Ziel zusätzlich:
+
+```sh
+docker compose --profile backup2 up -d --no-start mc-backup2 mc-restore2
+```
+
 **MSM zurückholen** (z. B. auf einem neuen Server, NAS eingehängt, Repo
 geklont): `bash scripts/restore-msm.sh /mnt/mc-backups` (oder der Pfad der
 zweiten Kopie), danach
