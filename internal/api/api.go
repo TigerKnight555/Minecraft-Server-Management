@@ -68,8 +68,8 @@ type Server struct {
 	managed           map[string]bool // allowlist for container actions
 	bus               *events.Bus     // optional; nil bus is a safe no-op
 	log               *slog.Logger
-	frontend          fs.FS      // embedded web/dist, may be nil in tests
-	perf              PerfSource // nil = Leistung-Tab aus
+	frontend          fs.FS       // embedded web/dist, may be nil in tests
+	perf              PerfSource  // nil = Leistung-Tab aus
 	perfHistory       PerfHistory // nil = keine Auswertung
 	secrets           func() []string
 	netDegraded       func() bool
@@ -112,11 +112,11 @@ type Deps struct {
 	Managed           []string // container names allowed for start/stop/restart
 	Bus               *events.Bus
 	Frontend          fs.FS
-	Perf              PerfSource  // jvmstats.Monitor; nil = Leistung-Routen aus
-	PerfHistory       PerfHistory // Minuten mit Spielern und Änderungen; nil = keine Auswertung
+	Perf              PerfSource      // jvmstats.Monitor; nil = Leistung-Routen aus
+	PerfHistory       PerfHistory     // Minuten mit Spielern und Änderungen; nil = keine Auswertung
 	Secrets           func() []string // Zugangsdaten, die im Diagnose-Bericht verdeckt werden
-	NetDegraded       func() bool // Internet gilt als instabil (watchers.Net)
-	NASConfigured     bool        // MSM_NAS_PATH gesetzt, NASOnline also aussagekräftig
+	NetDegraded       func() bool     // Internet gilt als instabil (watchers.Net)
+	NASConfigured     bool            // MSM_NAS_PATH gesetzt, NASOnline also aussagekräftig
 	Log               *slog.Logger
 }
 

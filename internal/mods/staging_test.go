@@ -3,8 +3,8 @@ package mods
 import (
 	"os"
 	"path/filepath"
-	"testing"
 	"strings"
+	"testing"
 	"time"
 )
 

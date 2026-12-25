@@ -54,11 +54,6 @@ type Client struct {
 	tokenFor    Config // Credentials, für die der Access-Token gilt
 }
 
-// New wraps a fixed config (Tests, .env-only-Betrieb).
-func New(cfg Config) *Client {
-	return NewDynamic(func() Config { return cfg })
-}
-
 // NewDynamic reads the credentials via provider on every use — der
 // Einstellungen-Tab kann sie ändern, ohne dass MSM neu starten muss.
 func NewDynamic(cfg func() Config) *Client {
@@ -480,18 +475,6 @@ func (c *Client) content(ctx context.Context, tok, endpoint, apiArg string, body
 		return json.Unmarshal(raw, out)
 	}
 	return nil
-}
-
-// ZipDirs streams the given category dirs as one ZIP into w. Pfade im
-// Archiv: <category>/<datei> — genau die Struktur, die Spieler in ihren
-// .minecraft-Ordner entpacken.
-func ZipDirs(w io.Writer, dirs map[string]string) (int, error) {
-	zw := zip.NewWriter(w)
-	n, err := zipDirsInto(zw, dirs)
-	if err != nil {
-		return n, err
-	}
-	return n, zw.Close()
 }
 
 // zipAll zips the category dirs plus extra files (Pfade relativ zu root,
